@@ -2,7 +2,8 @@
 
 Voice-first khata (credit ledger) and GST-ready billing for Indian kirana shops. Speak or type a sale, a credit or a payment in Hindi, Hinglish or English, and get a correct khata entry and a bill.
 
-**Live app:** https://lekhni.aayushacc5.workers.dev
+**Live app:** https://lekhni.aayushacc5.workers.dev  
+**Demo video:** https://youtu.be/iWxXVxmbZN4
 
 ## Run it with one command
 
@@ -56,8 +57,8 @@ Nothing is required. `.env.example` lists the only build-time switches, all with
 
 ## Demo video and deck
 
-- Demo video: `[ADD VIDEO LINK HERE]`
-- Pitch deck: `[ADD DECK LINK HERE]`
+- Demo video: https://youtu.be/iWxXVxmbZN4
+- Pitch deck: [docs/PITCH-DECK.md](docs/PITCH-DECK.md)
 
 ## Repository layout
 

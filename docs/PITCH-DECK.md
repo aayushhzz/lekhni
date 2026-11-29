@@ -45,7 +45,7 @@ Sources: Invest India; Deccan Chronicle. Industry estimates, not a census.
 - **Hosting**, Cloudflare Workers. If it stops: one Docker command runs the same app.
 - **UPI**, a payment link on the bill. If it stops: the bill still shows the amount and number.
 
-The ledger, the parser and the GST arithmetic run with no outside service. Tax rates come only from the shop's own item table; a missing rate shows "tax not set". Today: 734 unit tests pass, parser 34 of 34, conversation flow 13 of 13.
+The ledger, the parser and the GST arithmetic run with no outside service. Tax rates come only from the shop's own item table; a missing rate shows "tax not set". Today: 904 unit tests pass, parser 34 of 34, conversation flow 13 of 13.
 
 No key is needed to start the app. Customer phone numbers are stored only with recorded consent and never written to logs. An accountant must verify the tax settings before real use.
 
@@ -66,6 +66,6 @@ Risks, and how we handle them:
 
 - Code: https://github.com/aayushhzz/lekhni
 - Live app: https://lekhni.aayushacc5.workers.dev
-- Demo video: [ADD YOUTUBE LINK HERE]
+- Demo video: https://youtu.be/iWxXVxmbZN4
 
 Run it yourself, no keys needed: `docker compose up --build`, then open http://localhost:3000. The voice server runs on port 5055.
