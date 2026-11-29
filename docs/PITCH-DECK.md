@@ -1,60 +1,71 @@
-# Lekhni: pitch deck (text for the PDF)
+# Lekhni: pitch deck (text)
 
-## 1. Problem and solution
+**Speak the sale. Keep the khata. Print the bill.**
+A voice-first khata and GST-ready billing app for Indian kirana shops, in Hindi, Hinglish and English.
 
-**Problem.** A kirana (neighbourhood grocery) owner keeps credit (udhaar) in a paper notebook. Regular customers buy now and pay later. Owners forget balances, disputes start, and cash leaks out. A GST-ready bill takes time to write by hand and is often wrong. Typing on a phone is slow for owners who think and speak in Hindi or Hinglish.
+## 1. The problem and our answer
 
-**Solution.** Lekhni is a voice-first khata (credit ledger) and billing app. The owner speaks or types a sale, a credit or a payment in Hindi, Hinglish or English. Lekhni reads it back, asks when unsure, and saves the entry only after the owner confirms. It then issues a GST-ready bill with a UPI payment link.
+**Udhaar still lives in a paper notebook.**
 
-**What makes it safe to use.**
-- The parser never guesses an amount, customer or item. It asks instead.
-- Every money entry is read back and confirmed by the owner. There is no auto-confirm.
-- The ledger is append-only. A mistake is undone with a reversal entry, never an edit.
-- Money is stored as integer paise, never as a decimal.
+The problem:
+- Regular customers buy now and pay later.
+- Balances slip, and disputes follow.
+- Hand-written GST bills take time, and errors creep in.
+- Typing on a phone is slow when you think in Hinglish.
+
+What Lekhni does:
+- Say the sale in Hindi, Hinglish or English.
+- Lekhni reads it back and asks when unsure.
+- You confirm, and only then is it saved.
+- A GST-ready bill follows, with a UPI payment link.
+
+Safety by design: it never guesses an amount, every money entry needs your confirmation, and nothing is deleted. Every change stays traceable.
 
 ## 2. Who it is for
 
-- **Users:** owners and staff of kirana shops in India who run credit for regular customers, and who mostly speak Hindi or Hinglish.
-- **Market size:** about 13 million kirana stores in India (1.3 crore, the Invest India estimate). Published estimates range from about 10 to 20 million, and there is no single official census. Kirana shops are still about 91% of the grocery market, per press reports.
-- **Why they would switch:** the app works in the language they speak, starts without an account, works without a computer, and writes the bill in the same step as the entry.
-- **Who pays:** the shop owner. Pricing is not yet decided and will be tested with the first shops.
+**Built for India's kirana owners.**
+
+- **~13M** kirana stores in India, 1.3 crore (Invest India estimate).
+- **10–20M** range across published estimates. There is no official census yet.
+- **91%** of the grocery market is still kirana, per press reports.
+
+Who uses it: owners and staff who run credit for regular customers, and owners who think and speak in Hindi and Hinglish.
+
+Why they switch: their own language, by voice or by typing; no account to start and no computer needed; one step writes the khata entry and the bill.
+
+Sources: Invest India; Deccan Chronicle. Industry estimates, not a census.
 
 ## 3. What it depends on
 
-- **On-device Hindi-Hinglish speech model (in the browser)**, for speech to text. If it stops, typing still works. Voice is optional.
-- **edge-tts voice server (Microsoft's free neural voices, in the Docker image)**, for spoken replies. If it stops, the app shows text only. No key is needed to start.
-- **Local AI model (Ollama, optional, off by default)**, for free-form requests in the AI bar. If it is unavailable, the rule-based parser handles the core commands.
-- **Cloudflare Workers**, for hosting the web app. The same app runs from one Docker command anywhere.
-- **UPI**, for the payment link on the bill. If UPI is unavailable, the bill still shows the amount and bill number.
+**Five outside pieces. None of them can stop the ledger.**
 
-**What never depends on an outside service:** the ledger, the parser, the bill arithmetic and the GST line maths. These run in the app and are tested.
+- **Speech model**, on the device, in Hindi and Hinglish. If it stops: type instead.
+- **Voice server**, edge-tts neural voices, in the Docker image. If it stops: replies show as text.
+- **Local AI**, optional Ollama model, off by default. If it stops: the rule-based parser covers the core.
+- **Hosting**, Cloudflare Workers. If it stops: one Docker command runs the same app.
+- **UPI**, a payment link on the bill. If it stops: the bill still shows the amount and number.
 
-**Tax settings:** tax rates come only from the shop's own item table. A missing rate is marked "tax not set", never invented. A chartered accountant must verify the tax configuration before real use.
+The ledger, the parser and the GST arithmetic run with no outside service. Tax rates come only from the shop's own item table; a missing rate shows "tax not set". Today: 734 unit tests pass, parser 34 of 34, conversation flow 13 of 13.
 
-**Privacy:** a customer's phone number is stored only with recorded consent. Phone numbers and names are not written to logs.
-
-**Tests today:** 734 unit tests pass. The parser passes 34 of 34 evaluation cases, and the conversation flow passes 13 of 13.
+No key is needed to start the app. Customer phone numbers are stored only with recorded consent and never written to logs. An accountant must verify the tax settings before real use.
 
 ## 4. Launch plan
 
-**First users (months 1 to 2).** Start with 5 to 10 kirana shops in one neighbourhood. Reach them through the owner's own network and local trader groups. Sit with each owner for a week, and record what they type and say.
+**Five shops first. Then their neighbours.**
 
-**What we measure.**
-- Entries made per day
-- Time to write a bill, before and after Lekhni
-- How often the owner corrects a read-back (the parser's mistake rate)
-- How many customers the owner adds to the khata
+- **Months 1–2:** start with 5 to 10 shops in one neighbourhood. Reach owners through their own trader networks. Sit with each owner for a week and record what they say.
+- **Months 3–6:** each owner refers one neighbouring shop. Build what owners ask for most. Set pricing together with the first shops.
+- **What we measure:** entries per day, minutes to write a bill, how often owners correct a read-back, customers added to the khata.
 
-**Growth (months 3 to 6).** Ask the first owners to refer one neighbouring shop each. Add the features they ask for most, starting with the item table and the bill history.
+Risks, and how we handle them:
+- **Wrong tax data:** accountant sign-off before launch. Missing rates are never guessed.
+- **Customer privacy:** consent is recorded before any phone number is stored.
+- **Owner trust:** nothing is deleted. Every change stays traceable.
 
-**Risks and how we handle them.**
-- Wrong tax data: the accountant review is a launch gate, and missing rates are never guessed.
-- Customer privacy: consent is recorded before a phone number is stored.
-- Owner trust: the ledger never deletes a line, so every change can be traced.
-- Service costs: the core app needs no paid service.
-
-## Links
+## 5. Try it
 
 - Code: https://github.com/aayushhzz/lekhni
 - Live app: https://lekhni.aayushacc5.workers.dev
 - Demo video: [ADD YOUTUBE LINK HERE]
+
+Run it yourself, no keys needed: `docker compose up --build`, then open http://localhost:3000. The voice server runs on port 5055.
