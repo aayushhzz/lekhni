@@ -11,7 +11,7 @@ Convert this to a PDF with one slide per section. Keep each slide's words as tex
 ## 2. Who it is for
 
 - **Users:** owners and staff of kirana (neighbourhood grocery) shops in India, who run credit for regular customers.
-- **Scale:** India has millions of kirana stores. Each one that keeps credit is a potential user.
+- **Scale:** about 13 million kirana stores in India (1.3 crore, the Invest India estimate). Published estimates range from about 10 to 20 million, and no single official census exists. Each shop that keeps credit is a potential user. Figures are industry estimates, not a census.
 - **Why they would switch:** the app works in the language they speak, needs no account to start, and does not need a computer.
 
 ## 3. What it depends on
