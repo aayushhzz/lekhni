@@ -29,4 +29,3 @@ pilot/local/
 # Cloudflare deploy output and local tooling state
 .cloudflare/
 .claude/
-start.sh

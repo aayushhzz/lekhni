@@ -12,7 +12,7 @@ You need Docker. No API key, no `.env` file and no account is needed.
 docker compose up --build
 ```
 
-Then open **http://localhost:3000**.
+Then open **http://localhost:3000**. The same container also runs the voice server on port 5055, which the app uses for spoken replies. Typing works without it.
 
 Stop it with `Ctrl+C`, or run `docker compose down`.
 

@@ -3,8 +3,9 @@ services:
     build: .
     image: lekhni:local
     ports:
-      - "3000:3000"
-    # Optional. No .env file is needed to run Lekhni. Create one only to change PORT.
+      - "3000:3000"   # the app
+      - "5055:5055"   # voice server (edge-tts)
+    # Optional. No .env file is needed to run Lekhni.
     env_file:
       - path: .env
         required: false
