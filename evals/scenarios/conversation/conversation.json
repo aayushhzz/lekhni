@@ -1,0 +1,138 @@
+[
+  {
+    "id": "credit_sale_confirm",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar",
+        "expect": { "outcome": "readback", "reply": ["Sharma", "₹120", "GST-ready"], "readbackTotal": 12000, "pending": "confirm", "entries": 0 } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "reply": ["LKH/2026-27/0001"], "entries": 1, "bills": 1, "pending": null, "balance": { "customer": "Sharma", "paise": 12000 } } }
+    ]
+  },
+  {
+    "id": "cash_sale_low_confidence_pakka",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "do kilo cheeni, dedh sau",
+        "expect": { "outcome": "readback", "reply": ["Pakka?", "₹150"], "readbackTotal": 15000, "entries": 0 } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 1, "bills": 1, "pending": null } }
+    ]
+  },
+  {
+    "id": "ambiguous_customer_pick_then_save",
+    "customers": [
+      { "id": "c-ramesh", "name": "Ramesh Sharma", "phoneLast4": "1234", "lastVisit": "2026-11-20" },
+      { "id": "c-suresh", "name": "Suresh Sharma", "phoneLast4": "5678", "lastVisit": "2026-11-01" }
+    ],
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar",
+        "expect": { "outcome": "ambiguous", "reply": ["1234", "2026-11-20"], "entries": 0, "pending": "pick_customer" } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "Ramesh",
+        "expect": { "outcome": "readback", "reply": ["Ramesh Sharma"], "readbackTotal": 12000, "entries": 0, "pending": "confirm" } },
+      { "at": "2026-11-29T10:00:10+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 1, "balance": { "customer": "Ramesh Sharma", "paise": 12000 } } }
+    ]
+  },
+  {
+    "id": "new_customer_opens_khata",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Naveen ko ek kilo cheeni, 50 rupaye, udhaar",
+        "expect": { "outcome": "asked", "reply": ["Naveen"], "entries": 0, "pending": "new_customer" } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "readback", "reply": ["naya khata khul gaya", "₹50"], "readbackTotal": 5000, "entries": 0, "pending": "confirm" } },
+      { "at": "2026-11-29T10:00:10+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 1, "balance": { "customer": "Naveen", "paise": 5000 } } }
+    ]
+  },
+  {
+    "id": "payment_then_balance",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar",
+        "expect": { "outcome": "readback", "readbackTotal": 12000, "pending": "confirm" } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "balance": { "customer": "Sharma", "paise": 12000 } } },
+      { "at": "2026-11-29T10:01:00+05:30", "utterance": "Sharma ne 50 rupaye diye",
+        "expect": { "outcome": "readback", "reply": ["Sharma", "₹50"], "readbackTotal": 5000, "entries": 0, "pending": "confirm" } },
+      { "at": "2026-11-29T10:01:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 1, "balance": { "customer": "Sharma", "paise": 7000 } } }
+    ]
+  },
+  {
+    "id": "correction_while_pending_replaces_amount",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar",
+        "expect": { "outcome": "readback", "readbackTotal": 12000 } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "nahi, 110 rupaye",
+        "expect": { "outcome": "readback", "reply": ["₹110"], "readbackTotal": 11000, "entries": 0, "pending": "confirm" } },
+      { "at": "2026-11-29T10:00:10+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 1, "balance": { "customer": "Sharma", "paise": 11000 } } }
+    ]
+  },
+  {
+    "id": "undo_after_save_is_a_reversal",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar", "expect": { "outcome": "readback" } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "haan", "expect": { "outcome": "saved" } },
+      { "at": "2026-11-29T10:02:00+05:30", "utterance": "hata do",
+        "expect": { "outcome": "readback", "reply": ["Sharma", "₹120"], "readbackTotal": 12000, "entries": 0, "pending": "confirm" } },
+      { "at": "2026-11-29T10:02:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 1, "bills": 0, "balance": { "customer": "Sharma", "paise": 0 } } }
+    ]
+  },
+  {
+    "id": "correction_after_save_reverses_and_rewrites",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar", "expect": { "outcome": "readback" } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "haan", "expect": { "outcome": "saved" } },
+      { "at": "2026-11-29T10:01:00+05:30", "utterance": "nahi, 110 rupaye",
+        "expect": { "outcome": "readback", "reply": ["₹110"], "readbackTotal": 11000, "entries": 0, "pending": "confirm" } },
+      { "at": "2026-11-29T10:01:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 2, "bills": 1, "balance": { "customer": "Sharma", "paise": 11000 } } }
+    ]
+  },
+  {
+    "id": "expired_write_is_dropped",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar", "expect": { "outcome": "readback", "pending": "confirm" } },
+      { "at": "2026-11-29T10:11:00+05:30", "utterance": "haan",
+        "expect": { "outcome": "expired", "entries": 0, "pending": null } }
+    ]
+  },
+  {
+    "id": "clarify_and_unknown_change_nothing",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "kuch bhi", "expect": { "outcome": "clarify", "entries": 0, "pending": null } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "Sharma ji ko", "expect": { "outcome": "clarify", "entries": 0, "pending": null } }
+    ]
+  },
+  {
+    "id": "unknown_item_asked_before_saving",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko 1 kg kaju, 800 rupaye, udhaar",
+        "expect": { "outcome": "asked", "reply": ["kaju"], "entries": 0, "pending": "new_item" } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "readback", "reply": ["kaju", "₹800"], "readbackTotal": 80000, "entries": 0, "pending": "confirm" } },
+      { "at": "2026-11-29T10:00:10+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 1, "balance": { "customer": "Sharma", "paise": 80000 } } }
+    ]
+  },
+  {
+    "id": "no_price_asks_amount",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo cheeni, udhaar",
+        "expect": { "outcome": "asked", "reply": ["cheeni"], "entries": 0, "pending": "ask_amount" } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "180 rupaye",
+        "expect": { "outcome": "readback", "reply": ["₹180"], "readbackTotal": 18000, "entries": 0, "pending": "confirm" } }
+    ]
+  },
+  {
+    "id": "daily_total_and_owed_list",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar", "expect": { "outcome": "readback" } },
+      { "at": "2026-11-29T10:00:05+05:30", "utterance": "haan", "expect": { "outcome": "saved" } },
+      { "at": "2026-11-29T10:05:00+05:30", "utterance": "aaj ka total batao",
+        "expect": { "outcome": "info", "reply": ["₹120"], "entries": 0 } },
+      { "at": "2026-11-29T10:05:05+05:30", "utterance": "kiska kitna baaki hai",
+        "expect": { "outcome": "info", "reply": ["Sharma ₹120"], "entries": 0 } }
+    ]
+  }
+]

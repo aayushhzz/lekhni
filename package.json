@@ -1,0 +1,28 @@
+{
+  "name": "lekhni",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "vitest run --exclude evals/parse.eval.test.ts --exclude evals/conversation.eval.test.ts",
+    "eval": "vitest run --silent=false evals/parse.eval.test.ts evals/conversation.eval.test.ts",
+    "gate": "node scripts/gate.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "eval:intent": "INTENT_LIVE=1 vitest run --silent=false evals/intent",
+    "eval:model": "OLLAMA_LIVE=1 vitest run --silent=false evals/model"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "5.9.3",
+    "vite": "^8.4.0",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@diffusionstudio/vits-web": "^1.0.3",
+    "@huggingface/transformers": "4.3.2",
+    "@pdf-lib/fontkit": "^1.1.1",
+    "pdf-lib": "^1.17.1",
+    "regenerator-runtime": "^0.14.1"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "shop": { "id": "shop-1", "prefix": "LKH" },
+  "customers": [
+    { "id": "c-sharma", "name": "Sharma", "phoneLast4": "1234", "lastVisit": "2026-11-20" },
+    { "id": "c-priya", "name": "Priya", "phoneLast4": null, "lastVisit": null }
+  ],
+  "items": [
+    { "name": "atta", "aliases": ["aata"], "unit": "kg", "taxRatePercent": null, "defaultPaise": null },
+    { "name": "cheeni", "aliases": [], "unit": "kg", "taxRatePercent": null, "defaultPaise": null },
+    { "name": "tel", "aliases": [], "unit": "l", "taxRatePercent": null, "defaultPaise": null }
+  ]
+}

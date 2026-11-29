@@ -1,0 +1,32 @@
+# Git & agent metadata
+.git/
+.claude/
+
+# Dependencies & build artifacts (installed/built cleanly inside container)
+node_modules/
+dist/
+
+# Python virtual environments & bytecode
+.venv*
+venv/
+__pycache__/
+*.pyc
+
+# Local models & runtime data
+models/
+data/
+evals/report.json
+pilot/local/
+
+# Environment secrets (keep .env.example available as template)
+.env
+.env.*
+!.env.example
+
+# OS noise
+.DS_Store
+
+# Cloudflare deploy output and local tooling state
+.cloudflare/
+.claude/
+start.sh

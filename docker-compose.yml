@@ -1,0 +1,11 @@
+services:
+  lekhni:
+    build: .
+    image: lekhni:local
+    ports:
+      - "3000:3000"
+    # Optional. No .env file is needed to run Lekhni. Create one only to change PORT.
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped

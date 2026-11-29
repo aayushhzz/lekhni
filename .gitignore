@@ -1,0 +1,28 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+
+# Python virtual environments & bytecode
+.venv*
+venv/
+__pycache__/
+*.pyc
+
+# Local models & runtime data
+models/
+data/
+evals/report.json
+pilot/local/
+
+# Environment secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# OS / editor noise
+.DS_Store
+
+# Local tooling and deploy output
+.claude/
+.cloudflare/
+*.log

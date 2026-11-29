@@ -1,0 +1,71 @@
+{
+  "passed": 13,
+  "total": 13,
+  "results": [
+    {
+      "id": "credit_sale_confirm",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "cash_sale_low_confidence_pakka",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "ambiguous_customer_pick_then_save",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "new_customer_opens_khata",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "payment_then_balance",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "correction_while_pending_replaces_amount",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "undo_after_save_is_a_reversal",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "correction_after_save_reverses_and_rewrites",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "expired_write_is_dropped",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "clarify_and_unknown_change_nothing",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "unknown_item_asked_before_saving",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "no_price_asks_amount",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "daily_total_and_owed_list",
+      "passed": true,
+      "failures": []
+    }
+  ]
+}

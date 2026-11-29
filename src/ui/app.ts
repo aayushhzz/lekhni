@@ -1,0 +1,1743 @@
+// K08 + K14. Voice-first conversational khata & GST-ready billing UI.
+// Editorial Counter design system, live Voice Orb with automatic TTS speech synthesis,
+// 1-step onboarding with CSV/JSON inventory upload, contextual confirmation controls, and responsive split workspace.
+import { formatINR } from "../domain/money";
+import type { Item, Lang, Session, TaxStatus } from "../engine/types";
+import { matchCustomers } from "../engine/resolve";
+import { balance, cancelBill, LedgerError, reverseEntry } from "../ledger/ledger";
+import type { Bill, StoredEntry } from "../ledger/types";
+import { askAssistant, generateSuggestions } from "../ai/assistant";
+import { buildScreenContext } from "../ai/context";
+import { runBarCommand, runBarCommandAsync, isBarShortcut, type BarResult } from "./agentBar";
+import { aiInterpreterFromEnv } from "../intent/ai";
+import { ollamaTransport } from "../intent/ollama";
+
+// The local model for the bar. Built only from a VITE_ variable: no hosted key ever reaches the browser bundle.
+// Off unless VITE_LEKHNI_INTERPRETER=ollama is set at build or dev time.
+const BAR_AI = aiInterpreterFromEnv(
+  { LEKHNI_INTERPRETER: import.meta.env.VITE_LEKHNI_INTERPRETER },
+  undefined,
+  ollamaTransport({ model: import.meta.env.VITE_LEKHNI_OLLAMA_MODEL }),
+);
+import type { AiConfig, AiSuggestion } from "../ai/types";
+import { DEFAULT_EDGE_TTS_URL, DEFAULT_VOICE_ID, NeuralTtsEngine, type TtsConfig, type TtsState } from "../voice/tts";
+import { DICTATION_EVENTS, dictationStopHandler } from "../voice/dictation";
+import { shouldCaptureIdleKey, WisprDetector } from "../voice/wispr";
+import { ListenController } from "../voice/listenController";
+import { LocalStt, LocalWhisperProvider, browserLoader } from "../voice/localStt";
+import { micSupported, openMic, type MicCapture } from "../voice/mic";
+import { encodeWav, STT_RATE } from "../voice/wav";
+import { VoiceInput } from "../voice/service";
+import { DailyCostCap } from "../voice/cap";
+import { voiceReply } from "../voice/replies";
+import { buildDemoSaved } from "./demoData";
+import { label, type LabelKey } from "./labels";
+import { hapticTick } from "./feedback";
+import {
+  billText, ctxAt, daySummary, dayKeyOf, hasTaxNotSet, loadSaved, newId, owedRows,
+  parseRupeesToPaise, parseTaxPercent, regimeOf,
+  saveState, STARTER_ITEMS, startSession, type Profile, type Saved,
+} from "./state";
+import { itemsFromImport, parseImportFile, type ImportPreview } from "./inventory";
+
+type View =
+  | { name: "home" } | { name: "talk" } | { name: "khata" } | { name: "customer"; id: string }
+  | { name: "bills" } | { name: "bill"; id: string } | { name: "setup" } | { name: "today" };
+
+interface Line { who: "you" | "app"; text: string; time: string }
+interface SetupRow { name: string; unit: string; price: string; tax: string; hsn: string }
+interface SetupDraft {
+  shopName: string; address: string; phone: string; taxStatus: TaxStatus;
+  gstin: string; stateCode: string; upiId: string; prefix: string;
+}
+
+interface Ui {
+  view: View;
+  lines: Line[];
+  draft: string;
+  query: string;
+  newOpen: boolean;
+  confirm: string | null;
+  listening: boolean;
+  speaking: boolean;
+  ttsState: TtsState;
+  voiceOut: boolean;
+  theme: "light" | "dark" | null;
+  notice: string | null;
+  lang: Lang;
+  setupRows: SetupRow[];
+  setupDraft: SetupDraft;
+  setupOptionalOpen: boolean;
+  importPreview: (ImportPreview & { fileName: string; confirmTax: boolean }) | null; // K14 §2: nothing is added until confirmed
+  transcriptOpen: boolean;
+  suggestions: AiSuggestion[];
+  aiThinking: boolean;
+  aiConfig: AiConfig;
+  ttsConfig: TtsConfig;
+  onbStep: 1 | 2 | 3;
+  wisprAutoSend: boolean;
+  barOpen: boolean; // the agent bar's reply overlay (agentBar.ts)
+}
+
+const UNITS = ["kg", "g", "l", "ml", "pc", "dozen", "packet", "quintal"];
+const DRAFT_KEY = "lekhni.draft";
+const VOICE_KEY = "lekhni.voiceOut";
+const THEME_KEY = "lekhni.theme";
+const AI_CFG_KEY = "lekhni.aiConfig";
+const TTS_CFG_KEY = "lekhni.ttsConfig";
+const WISPR_KEY = "lekhni.wisprAutoSend";
+const MONEY_KINDS = new Set<StoredEntry["kind"]>(["credit_sale", "cash_sale", "payment"]);
+
+const QUICK_PROMPTS: Record<Lang, string[]> = {
+  hi: ["शर्मा जी को 2 किलो आटा, 120 रुपये, उधार", "रमेश ने 500 रुपये दिए", "आज का कुल कितना हुआ", "किसका कितना बाकी है"],
+  hinglish: ["Sharma ji ko 2 kilo atta, 120 rupaye, udhaar", "Ramesh ne 500 rupaye diye", "Aaj ka total kitna hua", "Kiska kitna baaki hai"],
+  en: ["Sharma ji ko 2 kg atta, 120 rupaye, udhaar", "Ramesh ne 500 rupaye diye", "Aaj ka total kitna hua", "Kiska kitna baaki hai"],
+};
+
+// Crisp inline SVG icons (zero emoji clutter)
+const ICO = {
+  mic: `<svg class="svg-ico lg" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>`,
+  volOn: `<svg class="svg-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>`,
+  volOff: `<svg class="svg-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+  home: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>`,
+  khata: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
+  bill: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2H4z"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="12" y2="15"/></svg>`,
+  chart: `<svg class="svg-ico" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`,
+  gear: `<svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  send: `<svg class="svg-ico" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
+  back: `<svg class="svg-ico" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`,
+  upload: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  bolt: `<svg class="svg-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  sun: `<svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`,
+  moon: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+  check: `<svg class="svg-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
+  x: `<svg class="svg-ico" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+};
+
+function storage(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
+}
+
+let saved: Saved = loadSaved(storage());
+
+function readDraft(): string {
+  try { return storage()?.getItem(DRAFT_KEY) ?? ""; } catch { return ""; }
+}
+function readVoiceOut(): boolean {
+  try { return storage()?.getItem(VOICE_KEY) !== "0"; } catch { return true; }
+}
+function readTheme(): "light" | "dark" | null {
+  try {
+    const t = storage()?.getItem(THEME_KEY);
+    return t === "light" || t === "dark" ? t : null;
+  } catch { return null; }
+}
+function applyTheme(theme: "light" | "dark" | null): void {
+  if (typeof document === "undefined") return;
+  if (theme) document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+
+function draftFromSaved(): SetupDraft {
+  const p = saved.profile;
+  const sh = saved.session?.shop;
+  return {
+    shopName: p?.name ?? "",
+    address: p?.address ?? "",
+    phone: p?.phone ?? "",
+    taxStatus: sh?.taxStatus ?? "unregistered",
+    gstin: p?.gstin ?? "",
+    stateCode: p?.stateCode ?? "",
+    upiId: p?.upiId ?? "",
+    prefix: sh?.prefix ?? "INV",
+  };
+}
+
+function readAiConfig(): AiConfig {
+  try {
+    const raw = storage()?.getItem(AI_CFG_KEY);
+    if (raw) return JSON.parse(raw) as AiConfig;
+  } catch { /* default */ }
+  // 100% zero-key open-source local model (Ollama qwen3:4b-instruct) with instant offline fallback.
+  return { provider: "ollama", model: "qwen3:4b-instruct", baseUrl: "http://127.0.0.1:11434" };
+}
+function readTtsConfig(): TtsConfig {
+  try {
+    const raw = storage()?.getItem(TTS_CFG_KEY);
+    if (raw) return JSON.parse(raw) as TtsConfig;
+  } catch { /* default */ }
+  return { mode: "edge-tts", serverUrl: DEFAULT_EDGE_TTS_URL, voiceId: DEFAULT_VOICE_ID };
+}
+function readWisprAutoSend(): boolean {
+  try { return storage()?.getItem(WISPR_KEY) !== "0"; } catch { return true; }
+}
+
+const ui: Ui = {
+  view: saved.session ? { name: "home" } : { name: "setup" },
+  lines: [],
+  draft: readDraft(),
+  query: "",
+  newOpen: false,
+  confirm: null,
+  listening: false,
+  speaking: false,
+  ttsState: "idle",
+  voiceOut: readVoiceOut(),
+  theme: readTheme(),
+  notice: null,
+  lang: "hinglish",
+  setupRows: [],
+  setupDraft: draftFromSaved(),
+  setupOptionalOpen: false,
+  importPreview: null,
+  transcriptOpen: false,
+  suggestions: [],
+  aiThinking: false,
+  aiConfig: readAiConfig(),
+  ttsConfig: readTtsConfig(),
+  onbStep: 1,
+  wisprAutoSend: readWisprAutoSend(),
+  barOpen: false,
+};
+
+const ttsEngine = new NeuralTtsEngine(ui.ttsConfig);
+const wispr = new WisprDetector({
+  enabled: ui.wisprAutoSend,
+  onAutoSubmit: (text) => runText(text),
+});
+let suggestSeq = 0;
+
+applyTheme(ui.theme);
+
+function persist(): void { saveState(storage(), saved); }
+function writeDraft(text: string): void {
+  try { storage()?.setItem(DRAFT_KEY, text); } catch { /* ok */ }
+}
+
+function currentLang(): Lang { return saved.session?.lang ?? ui.lang; }
+function L(key: LabelKey): string { return label(currentLang(), key); }
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+}
+function money(p: number): string { return formatINR(p); }
+function nowCtx() { return ctxAt(Date.now(), newId); }
+function shortTime(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** The mic needs getUserMedia and AudioContext. Speech itself is the local model, not the browser's recogniser. */
+function voiceSupported(): boolean {
+  return typeof window !== "undefined" && micSupported();
+}
+function ttsSupported(): boolean {
+  return typeof window !== "undefined";
+}
+
+/** Subtle synthesized tone for voice feedback (start listening / confirmed save). */
+function playTone(freq: number, ms = 90): void {
+  if (!ui.voiceOut || typeof window === "undefined") return;
+  try {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    const ac = new AC();
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.06, ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + ms / 1000);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start();
+    osc.stop(ac.currentTime + ms / 1000);
+    setTimeout(() => void ac.close().catch(() => {}), ms + 60);
+  } catch { /* audio optional */ }
+}
+
+function speakReply(text: string): void {
+  if (!ui.voiceOut || !ttsSupported()) return;
+  void ttsEngine.speak(text, currentLang(), {
+    onState: (state) => {
+      ui.ttsState = state;
+      ui.speaking = state === "speaking";
+      syncOrbDom();
+    },
+  });
+}
+
+function syncOrbDom(): void {
+  const orb = document.getElementById("voice-orb");
+  if (orb) {
+    orb.classList.toggle("is-speaking", ui.speaking || ui.ttsState === "loading");
+    orb.classList.toggle("is-listening", ui.listening);
+  }
+  const status = document.getElementById("orb-status");
+  if (status) {
+    status.textContent = ui.listening
+      ? L("mic")
+      : ui.aiThinking
+        ? "Thinking…"
+        : ui.ttsState === "loading"
+          ? "Loading voice…"
+          : ui.speaking
+            ? L("speaking")
+            : (ui.voiceOut ? L("voice_on") : L("voice_off"));
+    status.classList.toggle("is-live", ui.listening);
+  }
+  const stopBtn = document.getElementById("stop-voice-btn");
+  if (stopBtn) stopBtn.hidden = !(ui.speaking || ui.ttsState === "loading");
+}
+
+function currentScreenContext() {
+  return buildScreenContext(
+    saved.session,
+    saved.profile,
+    ui.view,
+    ui.lines.map((l) => ({ who: l.who, text: l.text })),
+    dayKeyOf(nowCtx()),
+  );
+}
+
+function refreshSuggestions(): void {
+  if (!saved.session) return;
+  const seq = ++suggestSeq;
+  const ctx = currentScreenContext();
+  void generateSuggestions(ctx, ui.aiConfig).then((list) => {
+    if (seq !== suggestSeq || list.length === 0) return;
+    ui.suggestions = list;
+    const host = document.getElementById("dynamic-chips");
+    if (host) {
+      host.innerHTML = list.map((item) =>
+        `<button class="prompt-chip" data-act="quick" data-text="${esc(item.utterance)}">${esc(item.label)}</button>`).join("");
+    }
+  }).catch(() => { /* keep existing chips */ });
+}
+
+function balanceText(b: number): string {
+  if (b > 0) return `${L("udhaar")} ${money(b)}`;
+  if (b < 0) return `${L("advance")} ${money(-b)}`;
+  return L("settled");
+}
+
+function itemToRow(i: Item): SetupRow {
+  return {
+    name: i.name,
+    unit: i.unit,
+    price: i.defaultPaise === null ? "" : String(i.defaultPaise / 100),
+    tax: i.taxRatePercent === null ? "" : String(i.taxRatePercent),
+    hsn: i.hsn ?? "",
+  };
+}
+
+// ---------- actions ----------
+
+function loadFullDemo(): void {
+  saved = buildDemoSaved(currentLang(), dayKeyOf(nowCtx()));
+  ui.lines = [];
+  ui.suggestions = [];
+  ui.notice = null;
+  ui.confirm = null;
+  ui.view = { name: "home" };
+  persist();
+  render();
+  const greeting = currentLang() === "hi"
+    ? "नमस्ते! डेमो दुकान खुल गई है। आप बोलकर बिक्री, उधार या हिसाब पूछ सकते हैं।"
+    : currentLang() === "en"
+      ? "Demo shop is ready. Speak a sale, payment, or ask anything about your khata."
+      : "Namaste! Demo dukaan khul gayi hai. Bolkar bikri, udhaar ya hisaab pooch sakte hain.";
+  speakReply(greeting);
+}
+
+function runText(text: string): void {
+  const s = saved.session;
+  const clean = text.trim();
+  if (!s) { ui.view = { name: "setup" }; ui.notice = L("setup_needed"); render(); return; }
+  if (clean === "") return;
+  wispr.cancel();
+
+  // The bar's command path (agentBar.ts). Only explicit navigation words change the page; money and query commands never do.
+  const state = { session: s, view: ui.view.name };
+  if (BAR_AI) {
+    void runBarCommandAsync(state, clean, nowCtx(), BAR_AI).then((res) => applyBarResult(res, clean));
+    return;
+  }
+  applyBarResult(runBarCommand(state, clean, nowCtx()), clean);
+}
+
+function applyBarResult(r: BarResult, clean: string): void {
+  const s = saved.session;
+  if (!s) return;
+  ui.barOpen = true;
+  if (r.kind === "nav" && r.nav) {
+    const nav = r.nav;
+    ui.draft = "";
+    writeDraft("");
+    syncBarBox();
+    let spoken = "";
+    switch (nav.type) {
+        case "navigate":
+          goto({ name: nav.view });
+          spoken = currentLang() === "hi" ? `${L(TITLES[nav.view])} खुल गया।` : `${L(TITLES[nav.view])} opened.`;
+          break;
+        case "open_customer":
+          goto({ name: "customer", id: nav.customerId });
+          spoken = currentLang() === "hi" ? `${nav.customerName} का खाता खुल गया।` : `Opened ${nav.customerName}'s khata.`;
+          break;
+        case "set_lang":
+          saved = { ...saved, session: { ...s, lang: nav.lang } };
+          persist();
+          render();
+          spoken = nav.lang === "hi" ? "अब हम हिन्दी में बात करेंगे।" : nav.lang === "en" ? "Switched to English." : "Ab Hinglish mein baat karenge.";
+          break;
+        case "set_voice":
+          ui.voiceOut = nav.enabled;
+          try { storage()?.setItem(VOICE_KEY, ui.voiceOut ? "1" : "0"); } catch { /* ok */ }
+          if (!ui.voiceOut) { ttsEngine.stop(); ui.speaking = false; ui.ttsState = "idle"; }
+          render();
+          if (ui.voiceOut) spoken = currentLang() === "hi" ? "आवाज़ चालू हो गई है।" : "Voice is on.";
+          break;
+        case "set_theme":
+          ui.theme = nav.theme;
+          applyTheme(ui.theme);
+          try { storage()?.setItem(THEME_KEY, ui.theme); } catch { /* ok */ }
+          render();
+          break;
+        case "load_demo":
+          loadFullDemo();
+          return;
+        case "share_last_bill": {
+          const last = s.ledger.bills[s.ledger.bills.length - 1];
+          if (last && saved.profile) void shareBill(billText(s, saved.profile, last));
+          spoken = last ? `Bill ${last.number} ready to share.` : L("no_bills");
+          break;
+        }
+        case "go_back":
+          goto(ui.view.name === "bill" ? { name: "bills" } : ui.view.name === "customer" ? { name: "khata" } : { name: "home" });
+          break;
+      }
+      if (spoken) speakReply(spoken);
+      return;
+  }
+
+  const turn = r;
+  const ts = shortTime();
+
+  // Route open-ended contextual questions (when no confirmation is pending and K04 returned unknown)
+  // to the lightweight screen-aware AI assistant. Money writes ALWAYS stay in the K05 engine.
+  if (!s.pending && turn.intent === "unknown") {
+    ui.lines.push({ who: "you", text: clean, time: ts });
+    ui.draft = "";
+    writeDraft("");
+    syncBarBox();
+    ui.notice = null;
+    ui.aiThinking = true;
+    render();
+    const ctx = currentScreenContext();
+    void askAssistant(clean, ctx, ui.aiConfig).then((ans) => {
+      ui.aiThinking = false;
+      ui.lines.push({ who: "app", text: ans.text, time: shortTime() });
+      if (ans.suggestions.length > 0) ui.suggestions = ans.suggestions;
+      render();
+      speakReply(ans.text);
+    }).catch(() => {
+      ui.aiThinking = false;
+      ui.lines.push({ who: "app", text: turn.reply, time: shortTime() });
+      render();
+      speakReply(turn.reply);
+    });
+    return;
+  }
+
+  saved = { ...saved, session: turn.session };
+  ui.lines.push({ who: "you", text: clean, time: ts }, { who: "app", text: turn.reply, time: ts });
+  ui.draft = "";
+  writeDraft("");
+  syncBarBox();
+  ui.notice = null;
+  persist();
+  render();
+  if (turn.outcome === "saved") {
+    playTone(660, 110);
+    hapticTick(navigator);
+  }
+  speakReply(turn.reply);
+}
+
+// K06 §8. The mic button. The first press starts the mic (the model loads on that press). A press while the mic
+// is open cancels any spoken reply, sends what was heard, and closes the mic.
+// The mic also sends at each 5 s pause, and closes after 60 s with no text (rules in src/voice/listenController.ts).
+interface MicRun {
+  ctl: ListenController;
+  capture: MicCapture;
+  timer: number;
+  queue: Promise<void>;
+  lang: Lang;
+  shopId: string;
+}
+let micRun: MicRun | null = null;
+let micStarting = false;
+const localStt = new LocalStt(browserLoader());
+const localVoice = new VoiceInput({
+  cloud: null, onDevice: new LocalWhisperProvider(localStt), cloudEnabled: false,
+  cap: new DailyCostCap(0), cloudCeilingPaise: 0, lowConfidenceBelow: 0.6,
+});
+
+async function listen(): Promise<void> {
+  const s = saved.session;
+  if (!s) return;
+  if (ui.speaking || ui.ttsState === "loading") {
+    ttsEngine.stop();
+    ui.speaking = false;
+    ui.ttsState = "idle";
+  }
+  if (micRun) { endMic("user"); return; }
+  if (micStarting) return;
+  if (!voiceSupported()) {
+    ui.notice = L("no_voice");
+    render();
+    document.getElementById("typebox")?.focus();
+    return;
+  }
+  micStarting = true;
+  playTone(520, 75);
+  ui.listening = true;
+  ui.notice = voiceReply(s.lang, "model_loading");
+  render();
+  let shown = -1;
+  try {
+    await localStt.ensureLoaded(({ percent }) => {
+      if (percent === null || percent - shown < 5) return;
+      shown = percent;
+      ui.notice = `${voiceReply(s.lang, "model_loading")} ${percent}%`;
+      render();
+    });
+  } catch {
+    // The model did not load. Typing still works; the notice says so.
+    micStarting = false;
+    ui.listening = false;
+    ui.notice = voiceReply(s.lang, "type_instead");
+    render();
+    document.getElementById("typebox")?.focus();
+    return;
+  }
+  let capture: MicCapture;
+  try {
+    capture = await openMic((rms) => { if (micRun) onMicLevel(micRun, rms); });
+  } catch {
+    micStarting = false;
+    ui.listening = false;
+    ui.notice = voiceReply(s.lang, "mic_denied");
+    render();
+    document.getElementById("typebox")?.focus();
+    return;
+  }
+  const run: MicRun = {
+    ctl: new ListenController(Date.now()), capture, timer: 0, queue: Promise.resolve(), lang: s.lang, shopId: s.shop.id,
+  };
+  run.timer = window.setInterval(() => micTick(run), 250);
+  micRun = run;
+  micStarting = false;
+  ui.notice = voiceReply(s.lang, "listening");
+  render();
+}
+
+function onMicLevel(run: MicRun, rms: number): void {
+  // Drop mic audio while the assistant itself is speaking so TTS playback doesn't trigger a self-echo loop.
+  if (ui.speaking || ui.ttsState === "loading") { run.capture.take(); return; }
+  const a = run.ctl.level(rms, Date.now());
+  if (a?.kind === "segment") queueSegment(run);
+}
+
+function micTick(run: MicRun): void {
+  const a = run.ctl.tick(Date.now());
+  if (!a) return;
+  if (a.kind === "segment") queueSegment(run);
+  else endMic("idle");
+}
+
+/** Cuts the audio heard so far and sends it to the local model. Segments transcribe one after another. */
+function queueSegment(run: MicRun): boolean {
+  const pcm = run.capture.take();
+  if (pcm.length < STT_RATE / 4) return false; // under a quarter second: nothing to send
+  const blob = encodeWav(pcm); // in memory for this one call; dropped after transcription
+  ui.notice = run.lang === "en" ? "Transcribing…" : run.lang === "hi" ? "समझ रहा हूँ…" : "Samajh raha hoon…";
+  render();
+  run.queue = run.queue.then(async () => {
+    const s = saved.session;
+    const out = await localVoice.transcribe({
+      shopId: run.shopId, dayKey: s ? dayKeyOf(nowCtx()) : "", lang: run.lang, audio: blob,
+      hintTerms: s ? [...s.items.map((i) => i.name), ...s.customers.map((c) => c.name)] : [],
+    });
+    if (!out.ok) {
+      if (out.reason !== "silence") { ui.notice = out.message; render(); }
+      else if (micRun === run) { ui.notice = voiceReply(run.lang, "listening"); render(); }
+      else { ui.notice = null; render(); }
+      return;
+    }
+    run.ctl.text(Date.now());
+    ui.notice = null;
+    const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
+    if (box) box.value = out.text; // the transcript appears in the composer as typed text
+    runText(out.text);
+  });
+  return true;
+}
+
+function endMic(reason: "user" | "idle"): void {
+  const run = micRun;
+  if (!run) return;
+  let queued = false;
+  if (reason === "user") {
+    for (const a of run.ctl.press()) if (a.kind === "segment") queued = queueSegment(run) || queued;
+    // Even if voice level stayed below SPEECH_RMS, transcribe whatever was recorded when user taps stop.
+    if (!queued) queued = queueSegment(run);
+  }
+  clearInterval(run.timer);
+  micRun = null;
+  run.capture.close();
+  ui.listening = false;
+  if (!queued) ui.notice = voiceReply(run.lang, "mic_closed");
+  render();
+}
+
+function addCustomer(name: string): void {
+  const s = saved.session;
+  if (!s) return;
+  const clean = name.trim();
+  if (clean === "") { ui.notice = L("need_name"); render(); return; }
+  if (matchCustomers(s.customers, clean).length > 0) { ui.notice = `${clean}: ${L("udhaar")}`; render(); return; }
+  const c = { id: newId(), name: clean, phoneLast4: null, lastVisit: null };
+  saved = { ...saved, session: { ...s, customers: [...s.customers, c] } };
+  ui.newOpen = false;
+  ui.notice = null;
+  persist();
+  ui.view = { name: "customer", id: c.id };
+  render();
+}
+
+function reverseMoneyEntry(entryId: string): void {
+  const s = saved.session;
+  if (!s) return;
+  try {
+    const ledger = reverseEntry(s.ledger, { reversalId: newId(), entryId, createdAt: nowCtx().now, confirmedByUser: true });
+    saved = { ...saved, session: { ...s, ledger } };
+    hapticTick(navigator);
+    ui.notice = null;
+    persist();
+  } catch (e) {
+    if (!(e instanceof LedgerError)) throw e;
+    ui.notice = L("err_refused");
+  }
+  ui.confirm = null;
+  render();
+}
+
+function cancelSavedBill(billId: string, reason: string): void {
+  const s = saved.session;
+  if (!s) return;
+  if (reason.trim() === "") { ui.notice = L("need_name"); render(); return; }
+  try {
+    const ledger = cancelBill(s.ledger, { billId, reversalId: newId(), reason: reason.trim(), createdAt: nowCtx().now, confirmedByUser: true });
+    saved = { ...saved, session: { ...s, ledger } };
+    hapticTick(navigator);
+    ui.notice = null;
+    persist();
+  } catch (e) {
+    if (!(e instanceof LedgerError)) throw e;
+    ui.notice = L("err_refused");
+  }
+  ui.confirm = null;
+  render();
+}
+
+async function shareBill(text: string): Promise<void> {
+  try {
+    if (typeof navigator.share === "function") {
+      await navigator.share({ text });
+      return;
+    }
+    await navigator.clipboard.writeText(text);
+    ui.notice = label(currentLang(), "copied");
+    render();
+  } catch { /* ok */ }
+}
+
+function readSetupForm(form: HTMLFormElement): void {
+  const f = new FormData(form);
+  const v = (k: string) => String(f.get(k) ?? "");
+  ui.setupDraft = {
+    shopName: f.has("shop_name") ? v("shop_name") : ui.setupDraft.shopName,
+    address: f.has("address") ? v("address") : ui.setupDraft.address,
+    phone: f.has("shop_phone") ? v("shop_phone") : ui.setupDraft.phone,
+    taxStatus: f.has("tax_status") ? ((v("tax_status") || ui.setupDraft.taxStatus) as TaxStatus) : ui.setupDraft.taxStatus,
+    gstin: f.has("gstin") ? v("gstin") : ui.setupDraft.gstin,
+    stateCode: f.has("state_code") ? v("state_code") : ui.setupDraft.stateCode,
+    upiId: f.has("upi_id") ? v("upi_id") : ui.setupDraft.upiId,
+    prefix: f.has("prefix") ? (v("prefix") || "INV") : ui.setupDraft.prefix,
+  };
+  const rows = [...form.querySelectorAll<HTMLElement>("[data-row]")];
+  if (rows.length > 0) {
+    ui.setupRows = rows.map((r) => ({
+      name: r.querySelector<HTMLInputElement>("[name=item_name]")?.value ?? "",
+      unit: r.querySelector<HTMLSelectElement>("[name=item_unit]")?.value ?? "kg",
+      price: r.querySelector<HTMLInputElement>("[name=item_price]")?.value ?? "",
+      tax: r.querySelector<HTMLInputElement>("[name=item_tax]")?.value ?? "",
+      hsn: r.querySelector<HTMLInputElement>("[name=item_hsn]")?.value ?? "",
+    }));
+  }
+}
+
+function saveSetup(form: HTMLFormElement): void {
+  readSetupForm(form);
+  const d = ui.setupDraft;
+  const taxStatus = d.taxStatus;
+  const shopName = d.shopName.trim();
+  if (shopName === "") { ui.notice = L("need_shop"); render(); return; }
+  if (taxStatus === "regular" && d.gstin.trim() === "") {
+    ui.setupOptionalOpen = true;
+    ui.notice = L("need_gstin");
+    render();
+    return;
+  }
+
+  const items: Item[] = [];
+  for (const r of ui.setupRows) {
+    if (r.name.trim() === "") continue;
+    const price = r.price.trim() === "" ? null : parseRupeesToPaise(r.price);
+    const tax = parseTaxPercent(r.tax);
+    if (r.price.trim() !== "" && price === null) { ui.notice = `${r.name}: ${L("price")}`; render(); return; }
+    if (tax === undefined) { ui.notice = `${r.name}: ${L("tax_rate")}`; render(); return; }
+    items.push({ name: r.name.trim(), aliases: [], unit: r.unit, taxRatePercent: tax, defaultPaise: price, hsn: r.hsn.trim() || null });
+  }
+  // Items enter the table only from the rows the shopkeeper sees and saves here (L5). Starter defaults are never saved silently.
+  const finalItems = items;
+
+  const profile: Profile = {
+    name: shopName,
+    address: d.address.trim(),
+    phone: d.phone.trim(),
+    gstin: taxStatus === "unregistered" ? null : d.gstin.trim() || null,
+    stateCode: taxStatus === "unregistered" ? null : d.stateCode.trim() || null,
+    upiId: d.upiId.trim() || null,
+  };
+  const prefix = (d.prefix.trim() || "INV").toUpperCase().replace(/[^A-Z0-9]/g, "") || "INV";
+  const shop = { id: saved.session?.shop.id ?? newId(), prefix, taxStatus };
+  const session: Session = saved.session
+    ? { ...saved.session, shop, items: finalItems }
+    : startSession(shop, finalItems, ui.lang);
+  saved = { session, profile };
+  ui.notice = L("saved_ok");
+  ui.view = { name: "home" };
+  persist();
+  render();
+}
+
+// ---------- views ----------
+
+function header(title: string, back: boolean): string {
+  const langs: [Lang, string][] = [["hi", "हिन्दी"], ["hinglish", "Hinglish"], ["en", "EN"]];
+  const cur = currentLang();
+  const switcher = langs.map(([code, name]) =>
+    `<button class="chip-btn" data-act="lang" data-lang="${code}" aria-pressed="${code === cur}">${name}</button>`).join("");
+  const voiceToggle = `<button class="chip-btn voice-toggle" data-act="toggle-voice" aria-pressed="${ui.voiceOut}" aria-label="${esc(ui.voiceOut ? L("voice_on") : L("voice_off"))}">
+    ${ui.voiceOut ? ICO.volOn : ICO.volOff}<span>${esc(ui.voiceOut ? L("voice_on") : L("voice_off"))}</span>
+  </button>`;
+  const isDark = ui.theme === "dark";
+  const themeBtn = `<button class="icon-btn" data-act="toggle-theme" aria-label="Toggle theme">${isDark ? ICO.sun : ICO.moon}</button>`;
+  const isHome = ui.view.name === "home";
+  return `<header class="topbar">
+    <div class="topbar-main">
+      ${back ? `<button class="icon-btn" data-act="back" aria-label="${esc(L("back"))}">${ICO.back}</button>` : `<span class="brand-mark" aria-hidden="true">ले</span>`}
+      <div class="title-wrap">
+        <h1 class="${isHome ? "brand-word" : ""}">${esc(title)}</h1>
+        ${saved.profile && isHome ? `<span class="shop-sub">${esc(saved.profile.name)}</span>` : ""}
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <div class="seg" role="group" aria-label="${esc(L("lang_label"))}">${switcher}</div>
+      <div class="ctrl-group">${voiceToggle}${themeBtn}</div>
+    </div>
+  </header>`;
+}
+
+function notice(): string {
+  return ui.notice ? `<p class="notice" role="status">${esc(ui.notice)}</p>` : "";
+}
+
+// The global agent bar (agentBar.ts). It sits outside #app, which render() rewrites, so it never loses focus or navigates.
+function barSkeleton(): string {
+  return `<form class="agent-form" data-form="type" role="search">
+    <button id="bar-mic" class="bar-btn bar-mic" data-act="mic" type="button">${ICO.mic}</button>
+    <label class="sr" for="typebox">${esc(L("type_placeholder"))}</label>
+    <textarea id="typebox" name="text" rows="1" autocomplete="off"></textarea>
+    <button class="bar-btn bar-send" type="submit" hidden aria-label="${esc(L("send"))}">${ICO.send}</button>
+    <button id="bar-mute" class="bar-btn bar-mute" data-act="toggle-voice" type="button"></button>
+  </form>
+  <div class="agent-meta">
+    <p id="bar-status" class="agent-status" aria-live="polite"></p>
+    <button id="bar-history-toggle" class="agent-chip" data-act="bar-toggle" type="button" aria-expanded="false"></button>
+  </div>
+  <section id="bar-panel" class="agent-panel" hidden></section>`;
+}
+
+function barStatus(): string {
+  const s = saved.session;
+  if (!s) return L("setup_needed");
+  if (ui.listening) return L("mic");
+  if (ui.aiThinking) return "Thinking…";
+  if (ui.speaking || ui.ttsState === "loading") return L("speaking");
+  if (s.pending) return L("readback_title");
+  if (ui.notice) return ui.notice;
+  return ""; // ready: silent. The placeholder already says "Boliye ya likhiye".
+}
+
+/** Chat history docked under the bar. It is scrollable and pushes the page down, so it never covers text. An approval waiting on any page other than Home or Talk also appears here. */
+const HISTORY_LINES = 40;
+let lastLogCount = -1;
+function barPanelHtml(s: Session | null): { html: string; show: boolean } {
+  // Home stays minimal: no history there. Talk shows the history, and Home keeps its own approval card.
+  if (ui.view.name === "home") return { html: "", show: false };
+  const onOwnCard = ui.view.name === "talk";
+  const showPending = !!s?.pending && !onOwnCard;
+  if (!ui.barOpen && !showPending) return { html: "", show: false };
+  const recent = ui.lines.slice(-HISTORY_LINES);
+  const lines = recent.map((l) => `<div class="agent-line ${l.who}"><p>${esc(l.text)}</p></div>`).join("");
+  const empty = recent.length === 0 ? `<p class="agent-empty">${esc(L("bar_ready"))}</p>` : "";
+  return {
+    show: true,
+    html: `<div class="agent-panel-head">
+        <span>${esc(L("bar_history"))}</span>
+        <button class="icon-btn agent-close" data-act="bar-close" type="button" aria-label="${esc(L("bar_close"))}">${ICO.x}</button>
+      </div>
+      <div class="agent-log" id="bar-log" aria-live="polite">${lines}${empty}</div>
+      ${showPending && s ? pendingCard(s) : ""}`,
+  };
+}
+
+function renderBar(): void {
+  const root = document.getElementById("agent-bar");
+  if (!root) return;
+  if (!root.firstElementChild) {
+    root.innerHTML = barSkeleton();
+    root.classList.add("boot"); // no slide on first paint
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("boot")));
+    // The page's own topbar sticks just below the bar, so it follows the bar's real height.
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => {
+        root.style.setProperty("--bar-h", `${root.offsetHeight}px`);
+        document.documentElement.style.setProperty("--agent-h", `${root.offsetHeight}px`);
+        syncHomeSlot(root);
+      }).observe(root);
+    }
+  }
+  alignBarToColumn();
+  // On Home the bar moves to the middle of the page (the slot under the orb); on every other page it is pinned to the top.
+  const slot = document.getElementById("home-bar-slot");
+  root.classList.toggle("is-home", slot !== null && saved.session !== null);
+  placeHomeBar();
+  setTimeout(() => { alignBarToColumn(); placeHomeBar(); }, 460); // the page's enter animation moves the slot for ~400 ms
+  const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
+  if (box) {
+    box.placeholder = L("bar_ready");
+    box.setAttribute("aria-label", L("bar_label"));
+    if (document.activeElement !== box && box.value !== ui.draft) box.value = ui.draft;
+  }
+  const mic = root.querySelector<HTMLButtonElement>("#bar-mic");
+  if (mic) {
+    mic.setAttribute("aria-label", L("mic"));
+    mic.setAttribute("aria-pressed", String(ui.listening));
+    mic.classList.toggle("is-live", ui.listening);
+  }
+  const mute = root.querySelector<HTMLButtonElement>("#bar-mute");
+  if (mute) {
+    mute.innerHTML = ui.voiceOut ? ICO.volOn : ICO.volOff;
+    mute.setAttribute("aria-pressed", String(ui.voiceOut));
+    mute.setAttribute("aria-label", ui.voiceOut ? L("voice_on") : L("voice_off"));
+  }
+  syncBarSend();
+  const status = root.querySelector<HTMLElement>("#bar-status");
+  if (status) status.textContent = barStatus();
+  root.classList.toggle("is-live", ui.listening || ui.speaking || ui.ttsState === "loading" || ui.aiThinking);
+  const toggle = root.querySelector<HTMLButtonElement>("#bar-history-toggle");
+  if (toggle) {
+    toggle.textContent = `${L("bar_history")} (${ui.lines.length})`;
+    toggle.hidden = ui.view.name === "home";
+    toggle.setAttribute("aria-expanded", String(ui.barOpen));
+  }
+  const panel = root.querySelector<HTMLElement>("#bar-panel");
+  if (panel) {
+    const o = barPanelHtml(saved.session);
+    const log = panel.querySelector<HTMLElement>("#bar-log");
+    const keep = log ? log.scrollTop : 0;
+    panel.innerHTML = o.html;
+    panel.hidden = !o.show;
+    const next = panel.querySelector<HTMLElement>("#bar-log");
+    if (next) {
+      // A new line scrolls to the newest message; otherwise the reader's place is kept.
+      next.scrollTop = ui.lines.length !== lastLogCount ? next.scrollHeight : keep;
+    }
+    lastLogCount = ui.lines.length;
+  }
+  syncHomeSlot(root);
+}
+
+/** On Home the bar floats over the page, so the slot under the orb reserves the bar's height and the page below moves. */
+function syncHomeSlot(root: HTMLElement): void {
+  const slot = document.getElementById("home-bar-slot");
+  if (slot) slot.style.height = `${root.offsetHeight}px`;
+}
+
+/** Puts the bar on the Home slot, kept inside the viewport. Called on render and on scroll (without a slide while scrolling). */
+/** Lines the bar up with the Home slot (under the orb) when present, or the page's main column on other views. */
+function alignBarToColumn(): void {
+  const root = document.getElementById("agent-bar");
+  const col = (document.getElementById("home-bar-slot") ?? document.querySelector(".main-col") ?? document.querySelector(".shell")) as HTMLElement | null;
+  if (!root || !col) return;
+  const r = col.getBoundingClientRect();
+  root.style.setProperty("--col-l", `${Math.max(0, r.left)}px`);
+  root.style.setProperty("--col-r", `${Math.max(0, window.innerWidth - r.right)}px`);
+}
+
+function placeHomeBar(): void {
+  const root = document.getElementById("agent-bar");
+  const slot = document.getElementById("home-bar-slot");
+  if (!root || !slot || !root.classList.contains("is-home")) return;
+  // Keep the bar inside the visible area, so an open phone keyboard never hides what Wispr or the keyboard typed.
+  const vv = window.visualViewport;
+  const top = vv ? vv.offsetTop : 0;
+  const viewH = vv ? vv.height : window.innerHeight;
+  const y = Math.max(top, Math.min(slot.getBoundingClientRect().top, top + viewH - root.offsetHeight));
+  root.style.setProperty("--home-y", `${y}px`);
+}
+window.addEventListener("resize", () => { alignBarToColumn(); placeHomeBar(); });
+window.visualViewport?.addEventListener("resize", () => placeHomeBar());
+window.visualViewport?.addEventListener("scroll", () => placeHomeBar());
+
+let homeScrollTimer: ReturnType<typeof setTimeout> | null = null;
+window.addEventListener("scroll", () => {
+  const root = document.getElementById("agent-bar");
+  if (!root?.classList.contains("is-home")) return;
+  root.classList.add("tracking");
+  placeHomeBar();
+  if (homeScrollTimer) clearTimeout(homeScrollTimer);
+  homeScrollTimer = setTimeout(() => root.classList.remove("tracking"), 160);
+}, { passive: true });
+
+/** The send button only appears once there is something to send. Enter and dictation submit without it. */
+function syncBarSend(): void {
+  const send = document.querySelector<HTMLButtonElement>("#agent-bar .bar-send");
+  if (send) send.hidden = ui.draft.trim() === "";
+}
+
+/** Clears the bar's text box after a command. Called only from the page's own handlers, never from typing. */
+function syncBarBox(): void {
+  const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
+  if (box) box.value = ui.draft;
+}
+
+function focusBar(): void {
+  document.getElementById("typebox")?.focus();
+}
+
+function promptChips(): string {
+  const items = ui.suggestions.length > 0
+    ? ui.suggestions
+    : QUICK_PROMPTS[currentLang()].map((p) => ({ label: p, utterance: p, kind: "query" as const }));
+  return `<div class="chips-wrap">
+    <span class="chips-label">${esc(L("quick_try"))}</span>
+    <div id="dynamic-chips" class="chips">
+      ${items.map((it) => `<button class="prompt-chip" data-act="quick" data-text="${esc(it.utterance)}">${esc(it.label)}</button>`).join("")}
+    </div>
+  </div>`;
+}
+
+function pendingCard(s: Session): string {
+  const p = s.pending;
+  if (!p) return "";
+  if (p.kind === "confirm") {
+    return `<div class="action-card readback enter" role="alertdialog" aria-labelledby="rb">
+      <div class="action-head"><span class="dot"></span><h2 id="rb">${esc(L("readback_title"))}</h2></div>
+      <p class="readback-text">${esc(p.prompt)}</p>
+      <div class="pair">
+        <button class="btn-confirm yes" data-act="yes">${ICO.check}<span>${esc(L("haan"))}</span></button>
+        <button class="btn-confirm no" data-act="no">${ICO.x}<span>${esc(L("nahi"))}</span></button>
+      </div>
+    </div>`;
+  }
+  if (p.kind === "ask_credit") {
+    return `<div class="action-card enter">
+      <p class="action-prompt">${esc(p.prompt)}</p>
+      <div class="pair">
+        <button class="btn-confirm yes" data-act="quick" data-text="udhaar">${esc(L("udhaar_label"))}</button>
+        <button class="btn-confirm sec" data-act="quick" data-text="cash">${esc(L("cash_label"))}</button>
+      </div>
+      <button class="link-btn" data-act="quick" data-text="cancel">${esc(L("cancel_action"))}</button>
+    </div>`;
+  }
+  if (p.kind === "new_customer" || p.kind === "new_item") {
+    return `<div class="action-card enter">
+      <p class="action-prompt">${esc(p.prompt)}</p>
+      <div class="pair">
+        <button class="btn-confirm yes" data-act="yes">${ICO.check}<span>${esc(L("haan"))}</span></button>
+        <button class="btn-confirm no" data-act="no">${ICO.x}<span>${esc(L("nahi"))}</span></button>
+      </div>
+    </div>`;
+  }
+  if (p.kind === "pick_customer") {
+    const btns = p.candidates.map((cid, idx) => {
+      const c = s.customers.find((x) => x.id === cid);
+      if (!c) return "";
+      const meta = [c.lastVisit, c.phoneLast4 ? `···${c.phoneLast4}` : null].filter(Boolean).join(" · ");
+      return `<button class="pick-btn" data-act="quick" data-text="${idx + 1}"><strong>${esc(c.name)}</strong>${meta ? `<span>${esc(meta)}</span>` : ""}</button>`;
+    }).join("");
+    return `<div class="action-card enter">
+      <p class="action-prompt">${esc(p.prompt)}</p>
+      <div class="pick-list">${btns}</div>
+      <button class="link-btn" data-act="quick" data-text="cancel">${esc(L("cancel_action"))}</button>
+    </div>`;
+  }
+  if (p.kind === "ask_unit") {
+    return `<div class="action-card enter">
+      <p class="action-prompt">${esc(p.prompt)}</p>
+      <div class="pair">
+        <button class="btn-confirm yes" data-act="yes">${esc(p.usual)} (${esc(L("haan"))})</button>
+        <button class="btn-confirm no" data-act="quick" data-text="cancel">${esc(L("cancel_action"))}</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="action-card enter">
+    <p class="action-prompt">${esc(p.prompt)}</p>
+    <button class="link-btn" data-act="quick" data-text="cancel">${esc(L("cancel_action"))}</button>
+  </div>`;
+}
+
+/** The Voice-First Conversational AI Stage (shared on Home & Talk). */
+function voiceAgentStage(s: Session): string {
+  const lastAppIdx = ui.lines.map((l, i) => (l.who === "app" ? i : -1)).filter((i) => i >= 0).pop();
+  const lastApp = lastAppIdx !== undefined ? ui.lines[lastAppIdx] : null;
+  const lastYou = [...ui.lines].reverse().find((l) => l.who === "you") ?? null;
+  const orbInner = ui.listening || ui.speaking || ui.ttsState === "loading"
+    ? `<span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`
+    : ICO.mic;
+  const statusText = ui.listening
+    ? L("mic")
+    : ui.aiThinking
+      ? "Thinking…"
+      : ui.ttsState === "loading"
+        ? "Loading voice…"
+        : ui.speaking
+          ? L("speaking")
+          : (ui.voiceOut ? L("voice_on") : L("voice_off"));
+
+  return `<div class="voice-hero enter">
+    <div class="orb-stage">
+      <span id="orb-status" class="orb-status${ui.listening ? " is-live" : ""}">${esc(statusText)}</span>
+      <button id="voice-orb" class="orb-btn${ui.listening ? " is-listening" : ""}${ui.speaking || ui.ttsState === "loading" ? " is-speaking" : ""}" data-act="mic" aria-label="${esc(L("mic"))}">
+        ${orbInner}
+      </button>
+      ${lastApp
+        ? `<div class="live-caption" aria-live="polite"><p>${esc(lastApp.text)}</p></div>`
+        : `<p class="caption-sub">${esc(L("mic"))} — ${esc(L("type_placeholder"))}</p>`}
+      <div class="voice-actions">
+        ${lastApp && ttsSupported() ? `<button class="mini-pill" data-act="speak" data-i="${lastAppIdx}" aria-label="${esc(L("replay_voice"))}">${ICO.volOn}<span>${esc(L("replay_voice"))}</span></button>` : ""}
+        <button id="stop-voice-btn" class="mini-pill stop" data-act="stop-voice" ${ui.speaking || ui.ttsState === "loading" ? "" : "hidden"}>${ICO.x}<span>${esc(L("stop_voice"))}</span></button>
+        <button class="mini-pill" data-act="toggle-wispr" aria-pressed="${ui.wisprAutoSend}">${ICO.bolt}<span>${esc(L("auto_send"))}</span></button>
+      </div>
+    </div>
+    ${ui.view.name === "home" ? `<div id="home-bar-slot" class="home-bar-slot" aria-hidden="true"></div>` : ""}
+    ${lastYou ? `<div class="you-strip"><span class="you-tag">${esc(L("you_said"))}</span><span class="you-text">${esc(lastYou.text)}</span></div>` : ""}
+    ${pendingCard(s)}
+    ${notice()}
+    ${promptChips()}
+  </div>`;
+}
+
+function sideNav(active: View["name"]): string {
+  const navItems: [View["name"], LabelKey, string][] = [
+    ["home", "back_home", ICO.home],
+    ["talk", "talk_title", ICO.volOn],
+    ["khata", "btn_khata", ICO.khata],
+    ["bills", "btn_bill", ICO.bill],
+    ["today", "btn_today", ICO.chart],
+    ["setup", "btn_setup", ICO.gear],
+  ];
+  return `<nav class="rail" aria-label="Navigation">
+    <div class="rail-brand">
+      <span class="brand-mark" aria-hidden="true">ले</span>
+      <div class="title-wrap">
+        <strong class="brand-word">${esc(L("home_title"))}</strong>
+        ${saved.profile ? `<span class="shop-sub">${esc(saved.profile.name)}</span>` : ""}
+      </div>
+    </div>
+    ${navItems.map(([to, k, ico]) =>
+      `<button class="rail-btn${active === to ? " is-active" : ""}" data-act="go" data-to="${to}">${ico}<span>${esc(L(k))}</span></button>`).join("")}
+  </nav>`;
+}
+
+function homeView(s: Session): string {
+  const top = owedRows(s, 5);
+  const owed = top.length === 0
+    ? `<p class="empty-note">${esc(L("none_owes"))}</p>`
+    : `<ul class="ledger-list">${top.map((r) => `<li><button class="ledger-row" data-act="customer" data-id="${esc(r.customer.id)}"><span class="row-name">${esc(r.customer.name)}</span><span class="badge due">${esc(balanceText(r.balance))}</span></button></li>`).join("")}</ul>`;
+  const today = daySummary(s.ledger, dayKeyOf(nowCtx()));
+  return `<section class="workspace-grid">
+    ${voiceAgentStage(s)}
+    <div class="side-summary enter">
+      <div class="kpi-strip">
+        <div class="kpi-card featured">
+          <div>
+            <span class="metric-label">${esc(L("today_total"))}</span>
+            <strong class="metric-val">${money(today.net)}</strong>
+          </div>
+          <div class="metric-sub">
+            <span>${esc(L("credit_sales"))}: ${money(today.creditSalesPaise)}</span>
+            <span>${esc(L("payments"))}: ${money(today.paymentsPaise)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>${esc(L("who_owes"))}</h2>
+          <button class="link-btn" data-act="go" data-to="khata">${esc(L("btn_khata"))} →</button>
+        </div>
+        ${owed}
+      </div>
+
+      <div class="quick-nav">
+        <button class="nav-tile" data-act="go" data-to="khata">${ICO.khata}<span>${esc(L("btn_khata"))}</span></button>
+        <button class="nav-tile" data-act="go" data-to="bills">${ICO.bill}<span>${esc(L("btn_bill"))}</span></button>
+        <button class="nav-tile" data-act="go" data-to="today">${ICO.chart}<span>${esc(L("btn_today"))}</span></button>
+        <button class="nav-tile" data-act="go" data-to="setup">${ICO.gear}<span>${esc(L("btn_setup"))}</span></button>
+      </div>
+    </div>
+  </section>`;
+}
+
+function talkView(s: Session): string {
+  return `<section class="panel-stack">${voiceAgentStage(s)}</section>`;
+}
+
+function khataRows(s: Session): string {
+  const q = ui.query.trim().toLowerCase();
+  const list = s.customers
+    .filter((c) => q === "" || c.name.toLowerCase().includes(q))
+    .map((c) => ({ c, b: balance(s.ledger, c.id) }))
+    .sort((a, b) => b.b - a.b || a.c.name.localeCompare(b.c.name));
+  if (list.length === 0) return `<li class="empty-note">—</li>`;
+  return list.map(({ c, b }) =>
+    `<li><button class="ledger-row" data-act="customer" data-id="${esc(c.id)}"><span class="row-name">${esc(c.name)}</span><span class="badge ${b > 0 ? "due" : b < 0 ? "adv" : "zero"}">${esc(balanceText(b))}</span></button></li>`).join("");
+}
+
+function khataView(s: Session): string {
+  return `<section class="panel-stack enter">
+    ${notice()}
+    <div class="toolbar">
+      <label class="sr" for="search">${esc(L("search"))}</label>
+      <input id="search" type="search" placeholder="${esc(L("search"))}" value="${esc(ui.query)}" autocomplete="off">
+      <button class="btn-primary" data-act="toggle-new" aria-expanded="${ui.newOpen}">${esc(L("new_customer"))}</button>
+    </div>
+    ${ui.newOpen ? `<form class="inline-form panel" data-form="newcust">
+      <label class="sr" for="newname">${esc(L("new_customer_name"))}</label>
+      <input id="newname" name="name" autocomplete="off" placeholder="${esc(L("new_customer_name"))}" required>
+      <button class="btn-primary" type="submit">${esc(L("save"))}</button>
+    </form>` : ""}
+    <div class="panel"><ul class="ledger-list" id="rows">${khataRows(s)}</ul></div>
+  </section>`;
+}
+
+function customerView(s: Session, id: string): string {
+  const c = s.customers.find((x) => x.id === id);
+  if (!c) return `<section class="panel"><p class="empty-note">—</p></section>`;
+  const b = balance(s.ledger, c.id);
+  const reversed = new Set(s.ledger.entries.flatMap((e) => (e.reversesEntryId ? [e.reversesEntryId] : [])));
+  const billByEntry = new Map(s.ledger.bills.map((bl) => [bl.entryId, bl]));
+  const mine = s.ledger.entries.filter((e) => e.customerId === c.id).slice().reverse();
+  const entries = mine.length === 0
+    ? `<p class="empty-note">${esc(L("no_entries"))}</p>`
+    : `<ul class="entries">${mine.map((e) => entryRow(e, reversed, billByEntry, s, c)).join("")}</ul>`;
+  return `<section class="panel-stack enter">
+    ${notice()}
+    <div class="panel panel-stack">
+      <div>
+        <span class="metric-label">${esc(c.name)}</span>
+        <strong class="metric-val ${b > 0 ? "due-text" : b < 0 ? "adv-text" : ""}">${esc(balanceText(b))}</strong>
+      </div>
+      <div class="pair">
+        <button class="btn-primary" data-act="prefill" data-text="${esc(c.name)} ne ">${esc(L("payment_btn"))}</button>
+        <button class="btn-secondary" data-act="prefill" data-text="${esc(c.name)} ko ">${esc(L("bill_btn"))}</button>
+      </div>
+    </div>
+    <div class="panel"><h2>${esc(L("entries"))}</h2>${entries}</div>
+  </section>`;
+}
+
+function entryRow(e: StoredEntry, reversed: Set<string>, billByEntry: Map<string, Bill>, s: Session, c: { id: string; name: string }): string {
+  const KIND: Record<string, string> = { credit_sale: "udhaar", cash_sale: "cash", payment: "payment", reversal: "ulta" };
+  const kind = KIND[e.kind] ?? e.kind;
+  const sign = e.amountPaise < 0 ? "−" : e.kind === "reversal" ? "" : "+";
+  const when = e.createdAt.slice(0, 10);
+  const bill = billByEntry.get(e.id);
+  const isReversed = reversed.has(e.id);
+  let action = "";
+  if (bill) {
+    action = `<button class="link-btn" data-act="bill" data-id="${esc(bill.id)}">${esc(bill.number)} →</button>`;
+  } else if (MONEY_KINDS.has(e.kind) && !isReversed) {
+    if (ui.confirm === `rev:${e.id}`) {
+      const after = balance(s.ledger, c.id) - e.amountPaise;
+      action = `<div class="danger-box"><p>${esc(money(Math.abs(e.amountPaise)))} — ${esc(L("reverse_note"))} (${esc(balanceText(after))})</p>
+        <div class="pair">
+          <button class="btn-danger" data-act="rev-do" data-id="${esc(e.id)}">${esc(L("reverse_confirm"))}</button>
+          <button class="btn-secondary" data-act="rev-cancel">${esc(L("back"))}</button>
+        </div></div>`;
+    } else {
+      action = `<button class="link-btn" data-act="rev-ask" data-id="${esc(e.id)}">${esc(L("reverse"))}</button>`;
+    }
+  }
+  return `<li class="entry${isReversed ? " void" : ""}">
+    <div class="entry-top">
+      <div><span class="entry-kind">${esc(kind)}</span> <span class="entry-when">${esc(when)}</span></div>
+      <div class="entry-amt">${sign}${esc(money(Math.abs(e.amountPaise)))}${isReversed ? ` · ${esc(L("cancelled"))}` : ""}</div>
+    </div>
+    ${action}
+  </li>`;
+}
+
+function billsView(s: Session): string {
+  if (s.ledger.bills.length === 0) return `<section class="panel"><p class="empty-note">${esc(L("no_bills"))}</p></section>`;
+  const rows = s.ledger.bills.slice().reverse().map((b) => {
+    const cust = s.customers.find((c) => c.id === b.customerId)?.name ?? "Cash";
+    return `<li><button class="ledger-row" data-act="bill" data-id="${esc(b.id)}">
+      <span class="row-name">${esc(b.number)} <small>${esc(cust)}</small></span>
+      <span class="badge ${b.status === "cancelled" ? "zero" : "due"}">${esc(money(b.totalPaise))}${b.status === "cancelled" ? ` · ${esc(L("cancelled"))}` : ""}</span>
+    </button></li>`;
+  }).join("");
+  return `<section class="panel enter"><ul class="ledger-list">${rows}</ul></section>`;
+}
+
+function billView(s: Session, id: string): string {
+  const bill = s.ledger.bills.find((b) => b.id === id);
+  const profile = saved.profile;
+  if (!bill || !profile) return `<section class="panel"><p class="empty-note">—</p></section>`;
+  const regime = regimeOf(s.shop.taxStatus);
+  const text = billText(s, profile, bill);
+  const cancelForm = ui.confirm === `cancel:${bill.id}`
+    ? `<form class="danger-box" data-form="cancel" data-id="${esc(bill.id)}">
+         <p>${esc(L("cancel_note"))}</p>
+         <label class="sr" for="reason">${esc(L("reason"))}</label>
+         <input id="reason" name="reason" required placeholder="${esc(L("reason"))}">
+         <div class="pair">
+           <button class="btn-danger" type="submit">${esc(L("cancel_confirm"))}</button>
+           <button class="btn-secondary" type="button" data-act="rev-cancel">${esc(L("back"))}</button>
+         </div>
+       </form>`
+    : "";
+  return `<section class="panel-stack enter">
+    ${notice()}
+    ${hasTaxNotSet(bill, regime) ? `<p class="banner" role="note">${esc(L("tax_not_set"))}</p>` : ""}
+    <pre class="billtext">${esc(text)}</pre>
+    <button class="btn-primary big" data-act="share" data-id="${esc(bill.id)}">${esc(L("share"))}</button>
+    ${bill.status === "issued" && cancelForm === "" ? `<button class="btn-danger-outline" data-act="cancel-ask" data-id="${esc(bill.id)}">${esc(L("cancel_bill"))}</button>` : ""}
+    ${cancelForm}
+  </section>`;
+}
+
+function todayView(s: Session): string {
+  const day = dayKeyOf(nowCtx());
+  const sum = daySummary(s.ledger, day);
+  const bills = s.ledger.bills.filter((b) => b.createdAt.slice(0, 10) === day);
+  const rows = bills.length === 0
+    ? `<p class="empty-note">${esc(L("no_bills"))}</p>`
+    : `<ul class="ledger-list">${bills.map((b) => `<li><button class="ledger-row" data-act="bill" data-id="${esc(b.id)}"><span class="row-name">${esc(b.number)}</span><span class="badge ${b.status === "cancelled" ? "zero" : ""}">${esc(money(b.totalPaise))}${b.status === "cancelled" ? ` · ${esc(L("cancelled"))}` : ""}</span></button></li>`).join("")}</ul>`;
+  const kv = (k: LabelKey, v: number) => `<div class="kv"><span>${esc(L(k))}</span><strong>${esc(money(v))}</strong></div>`;
+  return `<section class="panel-stack enter">
+    <div class="panel">${kv("cash_sales", sum.cashSalesPaise)}${kv("credit_sales", sum.creditSalesPaise)}${kv("payments", sum.paymentsPaise)}<hr class="hairline">${kv("net", sum.net)}</div>
+    <div class="panel"><h2>${esc(L("bills_today"))}</h2>${rows}</div>
+  </section>`;
+}
+
+function setupRowHtml(r: SetupRow, i: number): string {
+  // K14 §2: GST % and HSN fields only exist for regular shops. Other shops never see them.
+  const gst = ui.setupDraft.taxStatus === "regular";
+  return `<div class="item-row" data-row="${i}">
+    <input name="item_name" value="${esc(r.name)}" placeholder="${esc(L("item_name"))}" autocomplete="off">
+    <select name="item_unit">${UNITS.map((u) => `<option value="${u}"${u === r.unit ? " selected" : ""}>${u}</option>`).join("")}</select>
+    <input name="item_price" inputmode="decimal" value="${esc(r.price)}" placeholder="MRP ₹">
+    ${gst ? `<input name="item_tax" inputmode="numeric" value="${esc(r.tax)}" placeholder="GST %">
+    <input name="item_hsn" inputmode="numeric" value="${esc(r.hsn)}" placeholder="HSN">` : ""}
+    <button type="button" class="icon-btn sm" data-act="item-remove" data-i="${i}" aria-label="${esc(L("remove"))}">${ICO.x}</button>
+  </div>`;
+}
+
+/** K14 §2: the file's rows, with problems marked. Tax and HSN are added only after the shopkeeper ticks the confirm box. */
+function importPreviewHtml(p: NonNullable<Ui["importPreview"]>, status: TaxStatus): string {
+  const regular = status === "regular";
+  const rows = p.rows.map((r) => {
+    const probs = r.problems.map((x) => esc(L(`prob_${x}` as LabelKey))).join(", ");
+    const tax = regular ? `<span>${r.taxRatePercent === null ? "—" : `${r.taxRatePercent}%`}${r.hsn ? ` · HSN ${esc(r.hsn)}` : ""}</span>` : "";
+    return `<li class="import-row${r.problems.length ? " is-bad" : ""}">
+      <strong>${esc(r.name || `#${r.line}`)}</strong>
+      <span>${esc(r.unit)}${r.mrpPaise !== null ? ` · ${money(r.mrpPaise)}` : ""}</span>${tax}
+      ${probs ? `<span class="import-prob">${probs}</span>` : ""}
+    </li>`;
+  }).join("");
+  const counts = L("import_counts").replace("{ready}", String(p.ready)).replace("{flagged}", String(p.flagged));
+  return `<div class="panel import-preview" role="region" aria-label="${esc(L("import_preview_title"))}">
+    <h3>${esc(L("import_preview_title"))}: ${esc(p.fileName)}</h3>
+    ${p.rows.length === 0 ? `<p class="hint-note">${esc(L("import_none"))}</p>` : `<p class="hint-note">${esc(counts)}</p>
+    <ul class="import-list">${rows}</ul>`}
+    ${regular
+      ? `<button type="button" class="chip-btn" data-act="import-tax" aria-pressed="${p.confirmTax}">${p.confirmTax ? "☑" : "☐"} ${esc(L("import_confirm_tax"))}</button>
+         ${p.confirmTax ? "" : `<p class="hint-note">${esc(L("import_tax_later"))}</p>`}`
+      : `<p class="hint-note">${esc(L("import_tax_hidden"))}</p>`}
+    <div class="pair">
+      <button type="button" class="btn-primary" data-act="import-go" ${p.ready === 0 ? "disabled" : ""}>${esc(L("import_go"))}</button>
+      <button type="button" class="btn-secondary" data-act="import-cancel">${esc(L("cancel_action"))}</button>
+    </div>
+  </div>`;
+}
+
+/** Seamless 3-step first-run onboarding wizard: progress bar, 1 question per screen, 1-click demo data on every step, no account wall. */
+function onboardingWizardView(): string {
+  const step = ui.onbStep;
+  const pct = Math.round((step / 3) * 100);
+  const d = ui.setupDraft;
+  const curLang = currentLang();
+
+  let stepCard = "";
+  if (step === 1) {
+    stepCard = `<div class="onb-card enter">
+      <h2 class="setup-heading">${esc(L("onb_q1"))}</h2>
+      <p class="setup-sub">${esc(L("setup_subtitle"))}</p>
+      <label class="sr" for="onb-shop">${esc(L("shop_name"))}</label>
+      <input id="onb-shop" class="onb-input-lg" name="shop_name" required autofocus placeholder="e.g. Sharma Kirana Store" value="${esc(d.shopName)}">
+      <button type="button" class="btn-secondary" data-act="onb-demo-shop">${ICO.bolt}<span>${esc(L("onb_demo_shop"))}</span></button>
+      <div class="onb-nav">
+        <button type="button" class="btn-primary" data-act="onb-next">${esc(L("onb_next"))} →</button>
+      </div>
+    </div>`;
+  } else if (step === 2) {
+    stepCard = `<div class="onb-card enter">
+      <h2 class="setup-heading">${esc(L("onb_q2"))}</h2>
+      <p class="hint-note">${esc(L("mrp_hint"))}</p>
+      <div class="upload-row">
+        <label class="upload-label">
+          ${ICO.upload}<span>${esc(L("upload_inventory"))}</span>
+          <input id="inv-upload" type="file" accept=".csv,.json,.txt" hidden>
+        </label>
+        <button type="button" class="btn-secondary" data-act="load-starter">${ICO.bolt}<span>${esc(L("load_starter"))}</span></button>
+      </div>
+      ${ui.importPreview ? importPreviewHtml(ui.importPreview, "unregistered") : ""}
+      ${ui.setupRows.length > 0 ? `<div class="items-box">
+        <div class="items-head"><strong>${esc(L("items_title"))} (${ui.setupRows.length})</strong><button type="button" class="link-btn" data-act="item-add">${esc(L("add_item"))}</button></div>
+        ${ui.setupRows.map(setupRowHtml).join("")}
+      </div>` : ""}
+      <div class="onb-nav">
+        <button type="button" class="btn-secondary" data-act="onb-back">← ${esc(L("back"))}</button>
+        <button type="button" class="btn-primary" data-act="onb-next">${esc(L("onb_next"))} →</button>
+      </div>
+    </div>`;
+  } else {
+    const langs: [Lang, string, string][] = [
+      ["hi", "हिन्दी", "Swara Voice"],
+      ["hinglish", "Hinglish", "Hindi + English"],
+      ["en", "English", "Indian English"],
+    ];
+    stepCard = `<div class="onb-card enter">
+      <h2 class="setup-heading">${esc(L("onb_q3"))}</h2>
+      <div class="onb-lang-grid">
+        ${langs.map(([code, labelText, sub]) =>
+          `<button type="button" class="onb-lang-card" data-act="lang" data-lang="${code}" aria-pressed="${code === curLang}"><span>${labelText}</span><small>${sub}</small></button>`).join("")}
+      </div>
+      <button type="button" class="btn-secondary" data-act="onb-test-voice">${ICO.volOn}<span>${esc(L("onb_test_voice"))}</span></button>
+      <div class="onb-nav">
+        <button type="button" class="btn-secondary" data-act="onb-back">← ${esc(L("back"))}</button>
+        <button type="submit" class="btn-primary">${esc(L("onb_start"))} →</button>
+      </div>
+    </div>`;
+  }
+
+  return `<section class="setup-shell panel-stack enter">
+    <div class="onb-demo-bar">
+      <span>${esc(L("onb_demo_banner"))}</span>
+      <button type="button" class="btn-primary" data-act="onb-demo-full">${ICO.bolt}<span>${esc(L("onb_demo_full"))}</span></button>
+    </div>
+    <div class="onb-progress" role="progressbar" aria-valuenow="${step}" aria-valuemin="1" aria-valuemax="3">
+      <div class="onb-progress-meta"><span>${esc(L("onb_step_of"))} ${step} / 3</span><span>${pct}%</span></div>
+      <div class="onb-bar-track"><div class="onb-bar-fill" style="width:${pct}%"></div></div>
+    </div>
+    ${notice()}
+    <form data-form="setup" class="panel-stack">${stepCard}</form>
+  </section>`;
+}
+
+function setupView(s: Session | null): string {
+  if (!s) return onboardingWizardView();
+  const d = ui.setupDraft;
+  const status = d.taxStatus;
+  const showGstFields = status !== "unregistered";
+  const opt = (v: TaxStatus, k: LabelKey) => `<option value="${v}"${status === v ? " selected" : ""}>${esc(L(k))}</option>`;
+  return `<section class="setup-shell enter">
+    ${notice()}
+    <form data-form="setup" class="panel-stack">
+      <div class="voice-hero">
+        <h2 class="setup-heading">${esc(L("setup_title"))}</h2>
+        <p class="setup-sub">${esc(L("setup_subtitle"))}</p>
+        <label class="field"><span>${esc(L("shop_name"))} *</span>
+          <input name="shop_name" required autofocus placeholder="e.g. Sharma Kirana Store" value="${esc(d.shopName)}">
+        </label>
+        <p class="hint-note">${esc(L("mrp_hint"))}</p>
+        <div class="upload-row">
+          <label class="upload-label">
+            ${ICO.upload}<span>${esc(L("upload_inventory"))}</span>
+            <input id="inv-upload" type="file" accept=".csv,.json,.txt" hidden>
+          </label>
+          <button type="button" class="btn-secondary" data-act="load-starter">${ICO.bolt}<span>${esc(L("load_starter"))}</span></button>
+        </div>
+        ${ui.importPreview ? importPreviewHtml(ui.importPreview, d.taxStatus) : ""}
+        ${ui.setupRows.length > 0 ? `<div class="items-box">
+          <div class="items-head"><strong>${esc(L("items_title"))} (${ui.setupRows.length})</strong><button type="button" class="link-btn" data-act="item-add">${esc(L("add_item"))}</button></div>
+          ${ui.setupRows.map(setupRowHtml).join("")}
+        </div>` : `<button type="button" class="link-btn" data-act="item-add">${esc(L("add_item"))}</button>`}
+        <button class="btn-primary big" type="submit">${esc(L("setup_save"))} →</button>
+      </div>
+
+      <details class="panel accordion" ${ui.setupOptionalOpen || showGstFields ? "open" : ""}>
+        <summary>${esc(L("optional_details"))}</summary>
+        <div class="opt-grid">
+          <label class="field"><span>${esc(L("tax_status"))}</span><select id="tax-status-select" name="tax_status">${opt("unregistered", "tax_unregistered")}${opt("composition", "tax_composition")}${opt("regular", "tax_regular")}</select></label>
+          ${showGstFields ? `<label class="field"><span>${esc(L("gstin"))}</span><input name="gstin" autocapitalize="characters" value="${esc(d.gstin)}"></label>
+          <label class="field"><span>${esc(L("state_code"))}</span><input name="state_code" inputmode="numeric" value="${esc(d.stateCode)}"></label>` : ""}
+          <label class="field"><span>${esc(L("upi_id"))}</span><input name="upi_id" autocomplete="off" value="${esc(d.upiId)}"></label>
+          <label class="field"><span>${esc(L("prefix"))}</span><input name="prefix" value="${esc(d.prefix)}"></label>
+          <label class="field"><span>${esc(L("shop_phone"))}</span><input name="shop_phone" inputmode="tel" value="${esc(d.phone)}"></label>
+          <label class="field span2"><span>${esc(L("address"))}</span><input name="address" value="${esc(d.address)}"></label>
+        </div>
+      </details>
+    </form>
+  </section>`;
+}
+
+const TITLES: Record<View["name"], LabelKey> = {
+  home: "home_title", talk: "talk_title", khata: "btn_khata", customer: "btn_khata",
+  bills: "bills_title", bill: "bills_title", setup: "setup_title", today: "today_title",
+};
+
+function render(): void {
+  const app = document.getElementById("app");
+  if (!app) return;
+  const s = saved.session;
+  const v = ui.view;
+  if (!s && v.name !== "setup") ui.view = { name: "setup" };
+  const cur = ui.view;
+  const back = cur.name !== "home" && !(cur.name === "setup" && !s);
+  const title = cur.name === "customer" && s ? (s.customers.find((c) => c.id === cur.id)?.name ?? L("btn_khata"))
+    : cur.name === "bill" && s ? (s.ledger.bills.find((b) => b.id === cur.id)?.number ?? L("bills_title"))
+    : L(TITLES[cur.name]);
+  let body: string;
+  switch (cur.name) {
+    case "home": body = s ? homeView(s) : setupView(null); break;
+    case "talk": body = s ? talkView(s) : setupView(null); break;
+    case "khata": body = s ? khataView(s) : setupView(null); break;
+    case "customer": body = s ? customerView(s, cur.id) : setupView(null); break;
+    case "bills": body = s ? billsView(s) : setupView(null); break;
+    case "bill": body = s ? billView(s, cur.id) : setupView(null); break;
+    case "today": body = s ? todayView(s) : setupView(null); break;
+    case "setup": body = setupView(s); break;
+  }
+  const hasRail = s !== null;
+  app.innerHTML = `<div class="shell${hasRail ? " with-rail" : ""}">
+    ${hasRail ? sideNav(cur.name) : ""}
+    <div class="main-col">
+      ${header(title, back)}
+      ${body}
+    </div>
+  </div>`;
+  const transcript = document.getElementById("transcript");
+  if (transcript) transcript.scrollTop = transcript.scrollHeight;
+  if (s && (cur.name === "home" || cur.name === "talk")) refreshSuggestions();
+  renderBar();
+}
+
+function goto(view: View): void {
+  if (view.name === "talk") ui.barOpen = true;
+  if (view.name === "home") ui.barOpen = false;
+  ui.notice = null;
+  ui.confirm = null;
+  ui.newOpen = false;
+  if (view.name === "setup") {
+    ui.setupDraft = draftFromSaved();
+    ui.setupRows = saved.session ? saved.session.items.map(itemToRow) : [];
+  }
+  ui.view = view;
+  render();
+}
+
+// ---------- event wiring ----------
+
+document.addEventListener("click", (e) => {
+  const el = (e.target as Element | null)?.closest<HTMLElement>("[data-act]");
+  if (!el) return;
+  const act = el.dataset.act;
+  const id = el.dataset.id ?? "";
+  switch (act) {
+    case "go": goto({ name: el.dataset.to as View["name"] } as View); break;
+    case "back": goto(ui.view.name === "bill" ? { name: "bills" } : ui.view.name === "customer" ? { name: "khata" } : { name: "home" }); break;
+    case "lang": {
+      const l = el.dataset.lang as Lang;
+      if (saved.session) { saved = { ...saved, session: { ...saved.session, lang: l } }; persist(); } else ui.lang = l;
+      render();
+      break;
+    }
+    case "bar-close": ui.barOpen = false; renderBar(); break;
+    case "bar-toggle": ui.barOpen = !ui.barOpen; renderBar(); break;
+    case "toggle-voice": {
+      ui.voiceOut = !ui.voiceOut;
+      try { storage()?.setItem(VOICE_KEY, ui.voiceOut ? "1" : "0"); } catch { /* ok */ }
+      if (!ui.voiceOut) {
+        ttsEngine.stop();
+        ui.speaking = false;
+        ui.ttsState = "idle";
+      }
+      render();
+      break;
+    }
+    case "toggle-theme": {
+      const currentlyDark = ui.theme === "dark" || (ui.theme === null && typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+      ui.theme = currentlyDark ? "light" : "dark";
+      applyTheme(ui.theme);
+      try { storage()?.setItem(THEME_KEY, ui.theme); } catch { /* ok */ }
+      render();
+      break;
+    }
+    case "speak": {
+      const idx = Number(el.dataset.i);
+      const line = ui.lines[idx];
+      if (line) speakReply(line.text);
+      break;
+    }
+    case "mic": void listen(); break;
+    case "yes": runText("haan"); break;
+    case "no": runText("nahi"); break;
+    case "quick": runText(el.dataset.text ?? ""); break;
+    case "customer": goto({ name: "customer", id }); break;
+    case "bill": goto({ name: "bill", id }); break;
+    case "prefill": ui.draft = el.dataset.text ?? ""; writeDraft(ui.draft); goto({ name: "talk" }); break;
+    case "toggle-new": ui.newOpen = !ui.newOpen; render(); break;
+    case "rev-ask": ui.confirm = `rev:${id}`; render(); break;
+    case "rev-do": reverseMoneyEntry(id); break;
+    case "rev-cancel": ui.confirm = null; render(); break;
+    case "cancel-ask": ui.confirm = `cancel:${id}`; render(); break;
+    case "share": {
+      const s = saved.session; const b = s?.ledger.bills.find((x) => x.id === id);
+      if (s && saved.profile && b) void shareBill(billText(s, saved.profile, b));
+      break;
+    }
+    case "load-starter": {
+      const form = el.closest("form");
+      if (form) readSetupForm(form as HTMLFormElement);
+      const existing = new Set(ui.setupRows.map((r) => r.name.toLowerCase()));
+      for (const it of STARTER_ITEMS) {
+        if (!existing.has(it.name.toLowerCase())) ui.setupRows.push(itemToRow(it));
+      }
+      render();
+      break;
+    }
+    case "import-tax": {
+      if (ui.importPreview) ui.importPreview.confirmTax = !ui.importPreview.confirmTax;
+      render();
+      break;
+    }
+    case "import-cancel": {
+      ui.importPreview = null;
+      render();
+      break;
+    }
+    case "import-go": {
+      const form = el.closest("form");
+      if (form) readSetupForm(form as HTMLFormElement);
+      const p = ui.importPreview;
+      if (!p) break;
+      const items = itemsFromImport(p.rows, ui.setupDraft.taxStatus, p.confirmTax);
+      const existing = new Set(ui.setupRows.map((r) => r.name.toLowerCase()));
+      let added = 0;
+      for (const it of items) {
+        if (existing.has(it.name.toLowerCase())) continue;
+        ui.setupRows.push(itemToRow(it));
+        existing.add(it.name.toLowerCase());
+        added++;
+      }
+      ui.importPreview = null;
+      ui.notice = L("import_added").replace("{n}", String(added));
+      render();
+      break;
+    }
+    case "item-add": {
+      const form = el.closest("form");
+      if (form) readSetupForm(form as HTMLFormElement);
+      ui.setupRows.push({ name: "", unit: "kg", price: "", tax: "", hsn: "" });
+      render();
+      break;
+    }
+    case "item-remove": {
+      const form = el.closest("form");
+      if (form) readSetupForm(form as HTMLFormElement);
+      ui.setupRows.splice(Number(el.dataset.i), 1);
+      render();
+      break;
+    }
+    case "onb-demo-shop": {
+      ui.setupDraft.shopName = "Sharma Kirana Store";
+      ui.notice = null;
+      render();
+      break;
+    }
+    case "onb-demo-full": {
+      loadFullDemo();
+      break;
+    }
+    case "onb-next": {
+      const form = el.closest("form");
+      if (form) readSetupForm(form as HTMLFormElement);
+      if (ui.onbStep === 1 && ui.setupDraft.shopName.trim() === "") {
+        ui.notice = L("need_shop");
+        render();
+        break;
+      }
+      ui.notice = null;
+      ui.onbStep = ui.onbStep === 1 ? 2 : 3;
+      render();
+      break;
+    }
+    case "onb-back": {
+      const form = el.closest("form");
+      if (form) readSetupForm(form as HTMLFormElement);
+      ui.notice = null;
+      ui.onbStep = ui.onbStep === 3 ? 2 : 1;
+      render();
+      break;
+    }
+    case "onb-test-voice": {
+      const sample = currentLang() === "hi"
+        ? "नमस्ते! लेखनी तैयार है। बोलकर बिक्री और उधार लिखें।"
+        : currentLang() === "en"
+          ? "Hello! Lekhni is ready. Speak any sale or payment."
+          : "Namaste! Lekhni tayaar hai. Bolkar bikri aur udhaar likhein.";
+      speakReply(sample);
+      break;
+    }
+    case "stop-voice": {
+      ttsEngine.stop();
+      ui.speaking = false;
+      ui.ttsState = "idle";
+      syncOrbDom();
+      const stopBtn = document.getElementById("stop-voice-btn");
+      if (stopBtn) stopBtn.hidden = true;
+      break;
+    }
+    case "toggle-wispr": {
+      ui.wisprAutoSend = !ui.wisprAutoSend;
+      wispr.setEnabled(ui.wisprAutoSend);
+      try { storage()?.setItem(WISPR_KEY, ui.wisprAutoSend ? "1" : "0"); } catch { /* ok */ }
+      render();
+      break;
+    }
+    default: break;
+  }
+});
+
+document.addEventListener("toggle", (e) => {
+  const el = e.target as HTMLDetailsElement;
+  if (el.classList?.contains("transcript-box")) ui.transcriptOpen = el.open;
+}, true);
+
+document.addEventListener("change", (e) => {
+  const t = e.target as HTMLInputElement | HTMLSelectElement;
+  if (t.id === "tax-status-select") {
+    const form = t.closest("form");
+    if (form) readSetupForm(form as HTMLFormElement);
+    ui.setupOptionalOpen = true;
+    render();
+    return;
+  }
+  if (t.id === "inv-upload" && (t as HTMLInputElement).files?.[0]) {
+    const form = t.closest("form");
+    if (form) readSetupForm(form as HTMLFormElement);
+    const file = (t as HTMLInputElement).files![0];
+    void file.text().then((raw) => {
+      ui.importPreview = { ...parseImportFile(raw, ui.setupDraft.taxStatus), fileName: file.name, confirmTax: false };
+      ui.notice = null;
+      render();
+    });
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.id === "onb-shop" && e.key === "Enter") {
+    e.preventDefault();
+    ui.setupDraft.shopName = (t as HTMLInputElement).value;
+    if (ui.setupDraft.shopName.trim() === "") { ui.notice = L("need_shop"); render(); return; }
+    ui.notice = null;
+    ui.onbStep = 2;
+    render();
+    return;
+  }
+  if (t.id === "typebox" && e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    runText((t as HTMLTextAreaElement).value);
+    return;
+  }
+  if (t.id === "typebox" && e.key === "Escape" && ui.barOpen) {
+    ui.barOpen = false;
+    renderBar();
+    return;
+  }
+  // Backup to the bar's own typing: Ctrl/Cmd+K, or "/" outside a field, focuses the bar from any page.
+  const editable = t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+  if (isBarShortcut(e.key, e.metaKey || e.ctrlKey, editable)) {
+    e.preventDefault();
+    focusBar();
+    return;
+  }
+  // Wispr Flow idle keystroke/paste capture on any page, without stealing focus from forms.
+  if (shouldCaptureIdleKey(e.target, e.key, e.metaKey || e.ctrlKey)) focusBar();
+});
+
+document.addEventListener("submit", (e) => {
+  const form = e.target as HTMLFormElement;
+  const kind = form.dataset.form;
+  if (!kind) return;
+  e.preventDefault();
+  if (kind === "type") runText(String(new FormData(form).get("text") ?? ""));
+  else if (kind === "newcust") addCustomer(String(new FormData(form).get("name") ?? ""));
+  else if (kind === "setup") saveSetup(form);
+  else if (kind === "cancel") cancelSavedBill(form.dataset.id ?? "", String(new FormData(form).get("reason") ?? ""));
+});
+
+// K14 §3: a reply stops at once when the shopkeeper starts typing or dictating into the composer. Our own writes do not stop it.
+const stopOnDictation = dictationStopHandler(() => {
+  if (ui.speaking || ui.ttsState === "loading") ttsEngine.stop();
+});
+for (const type of DICTATION_EVENTS) document.addEventListener(type, stopOnDictation);
+
+document.addEventListener("input", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.id === "typebox") {
+    const val = (t as HTMLTextAreaElement).value;
+    ui.draft = val;
+    writeDraft(val);
+    syncBarSend();
+    wispr.handleInput({ value: val, inputType: (e as InputEvent).inputType ?? "", data: (e as InputEvent).data ?? null });
+  } else if (t.id === "search") {
+    ui.query = (t as HTMLInputElement).value;
+    const rows = document.getElementById("rows");
+    if (rows && saved.session) rows.innerHTML = khataRows(saved.session);
+  }
+});
+
+render();
+// On a desktop, dictation (Wispr Flow) types into whatever field has focus, so the bar takes focus on open.
+// Not on phones: a focused field there would open the keyboard.
+if (saved.session && window.matchMedia("(pointer: fine)").matches) focusBar();

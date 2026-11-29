@@ -1,0 +1,357 @@
+[
+  {
+    "id": "sale_credit_kg",
+    "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar",
+    "expect": {
+      "intent": "sale",
+      "customer": "Sharma ji",
+      "items": [
+        {
+          "name": "atta",
+          "qty": 2,
+          "unit": "kg"
+        }
+      ],
+      "amountPaise": 12000,
+      "credit": true
+    }
+  },
+  {
+    "id": "sale_devanagari_credit",
+    "utterance": "शर्मा जी को दो किलो आटा, एक सौ बीस रुपये, उधार",
+    "expect": {
+      "intent": "sale",
+      "customer": "शर्मा जी",
+      "items": [
+        {
+          "name": "आटा",
+          "qty": 2,
+          "unit": "kg"
+        }
+      ],
+      "amountPaise": 12000,
+      "credit": true
+    }
+  },
+  {
+    "id": "sale_cash_dedh_sau",
+    "utterance": "do kilo cheeni, dedh sau",
+    "expect": {
+      "intent": "sale",
+      "customer": null,
+      "items": [
+        {
+          "name": "cheeni",
+          "qty": 2,
+          "unit": "kg"
+        }
+      ],
+      "amountPaise": 15000,
+      "credit": false
+    }
+  },
+  {
+    "id": "sale_dhai_sau_litre",
+    "utterance": "Priya ko teen litre tel, dhai sau rupaye udhaar",
+    "expect": {
+      "intent": "sale",
+      "customer": "Priya",
+      "items": [
+        {
+          "name": "tel",
+          "qty": 3,
+          "unit": "l"
+        }
+      ],
+      "amountPaise": 25000,
+      "credit": true
+    }
+  },
+  {
+    "id": "sale_grams_pachas",
+    "utterance": "pachas gram haldi, das rupaye",
+    "expect": {
+      "intent": "sale",
+      "customer": null,
+      "items": [
+        {
+          "name": "haldi",
+          "qty": 50,
+          "unit": "g"
+        }
+      ],
+      "amountPaise": 1000,
+      "credit": false
+    }
+  },
+  {
+    "id": "sale_total_not_per_unit",
+    "utterance": "teen kilo chawal, sau rupaye",
+    "expect": {
+      "intent": "sale",
+      "items": [
+        {
+          "name": "chawal",
+          "qty": 3,
+          "unit": "kg"
+        }
+      ],
+      "amountPaise": 10000
+    }
+  },
+  {
+    "id": "sale_per_unit_no_qty_clarifies",
+    "utterance": "chawal 60 rupaye kilo",
+    "expect": {
+      "intent": "clarify",
+      "reason": "ambiguous_total_or_per_unit"
+    }
+  },
+  {
+    "id": "two_sales_in_one_clarifies",
+    "utterance": "Ramesh ko 2 kilo chawal, 240 udhaar aur 60 cash",
+    "expect": {
+      "intent": "clarify",
+      "reason": "two_sales_in_one"
+    }
+  },
+  {
+    "id": "payment_with_customer",
+    "utterance": "Ramesh ne 500 rupaye diye",
+    "expect": {
+      "intent": "payment",
+      "customer": "Ramesh",
+      "amountPaise": 50000
+    }
+  },
+  {
+    "id": "payment_no_customer_clarifies",
+    "utterance": "500 rupaye diye",
+    "expect": {
+      "intent": "clarify",
+      "reason": "unclear_customer"
+    }
+  },
+  {
+    "id": "query_balance",
+    "utterance": "Sharma ji ka balance batao",
+    "expect": {
+      "intent": "query_balance",
+      "customer": "Sharma ji"
+    }
+  },
+  {
+    "id": "query_daily_total",
+    "utterance": "aaj ka total kitna hua",
+    "expect": {
+      "intent": "query_daily_total"
+    }
+  },
+  {
+    "id": "query_owed_list",
+    "utterance": "kiska kitna udhaar hai",
+    "expect": {
+      "intent": "query_owed_list"
+    }
+  },
+  {
+    "id": "undo_last",
+    "utterance": "last wali entry hata do",
+    "expect": {
+      "intent": "undo"
+    }
+  },
+  {
+    "id": "correction_amount",
+    "utterance": "nahi, 110 rupaye",
+    "expect": {
+      "intent": "correction",
+      "amountPaise": 11000
+    }
+  },
+  {
+    "id": "yes_word",
+    "utterance": "haan",
+    "expect": {
+      "intent": "yes"
+    }
+  },
+  {
+    "id": "no_word",
+    "utterance": "nahi",
+    "expect": {
+      "intent": "no"
+    }
+  },
+  {
+    "id": "greeting",
+    "utterance": "Namaste",
+    "expect": {
+      "intent": "greeting"
+    }
+  },
+  {
+    "id": "unknown_offtopic",
+    "utterance": "mausam kaisa hai",
+    "expect": {
+      "intent": "unknown"
+    }
+  },
+  {
+    "id": "sale_credit_aata_udhaar",
+    "utterance": "Ramesh ko 3 kilo aata, 210 udhaar",
+    "expect": {
+      "intent": "sale",
+      "customer": "Ramesh",
+      "items": [
+        {
+          "name": "aata",
+          "qty": 3,
+          "unit": "kg"
+        }
+      ],
+      "amountPaise": 21000,
+      "credit": true
+    }
+  },
+  {
+    "id": "sale_item_before_unit_nearest",
+    "utterance": "chai patti 250 gram, 40 rupaye",
+    "expect": {
+      "intent": "sale",
+      "customer": null,
+      "items": [
+        {
+          "name": "patti",
+          "qty": 250,
+          "unit": "g"
+        }
+      ],
+      "amountPaise": 4000,
+      "credit": false
+    }
+  },
+  {
+    "id": "sale_no_amount_yet",
+    "utterance": "ek kilo cheeni",
+    "expect": {
+      "intent": "sale",
+      "items": [
+        {
+          "name": "cheeni",
+          "qty": 1,
+          "unit": "kg"
+        }
+      ],
+      "amountPaise": null
+    }
+  },
+  {
+    "id": "sale_customer_credit_digits",
+    "utterance": "Priya ko 5 kilo chini ek sau rupaye udhaar",
+    "expect": {
+      "intent": "sale",
+      "customer": "Priya",
+      "items": [
+        {
+          "name": "chini",
+          "qty": 5,
+          "unit": "kg"
+        }
+      ],
+      "amountPaise": 10000,
+      "credit": true
+    }
+  },
+  {
+    "id": "sale_aadha_kilo",
+    "utterance": "aadha kilo cheeni, 30 rupaye",
+    "expect": {
+      "intent": "sale",
+      "items": [
+        {
+          "name": "cheeni",
+          "qty": 0.5,
+          "unit": "kg"
+        }
+      ],
+      "amountPaise": 3000
+    }
+  },
+  {
+    "id": "yes_two_words",
+    "utterance": "haan theek hai",
+    "expect": {
+      "intent": "yes"
+    }
+  },
+  {
+    "id": "yes_ji_first",
+    "utterance": "ji haan",
+    "expect": {
+      "intent": "yes"
+    }
+  },
+  {
+    "id": "payment_digits_only",
+    "utterance": "Ramesh ne 200 diye",
+    "expect": {
+      "intent": "payment",
+      "customer": "Ramesh",
+      "amountPaise": 20000
+    }
+  },
+  {
+    "id": "query_balance_mohan",
+    "utterance": "Mohan ka balance kitna hai",
+    "expect": {
+      "intent": "query_balance",
+      "customer": "Mohan"
+    }
+  },
+  {
+    "id": "query_daily_total_bika",
+    "utterance": "aaj kitna bika",
+    "expect": {
+      "intent": "query_daily_total"
+    }
+  },
+  {
+    "id": "query_owed_sabka",
+    "utterance": "sabka udhaar batao",
+    "expect": {
+      "intent": "query_owed_list"
+    }
+  },
+  {
+    "id": "undo_karo",
+    "utterance": "undo karo",
+    "expect": {
+      "intent": "undo"
+    }
+  },
+  {
+    "id": "sawa_without_scale_clarifies",
+    "utterance": "sawa do sau kilo cheeni",
+    "expect": {
+      "intent": "clarify",
+      "reason": "ambiguous_amount"
+    }
+  },
+  {
+    "id": "sale_without_item_clarifies",
+    "utterance": "do kilo 120 rupaye",
+    "expect": {
+      "intent": "clarify",
+      "reason": "missing_item"
+    }
+  },
+  {
+    "id": "sale_two_amounts_no_aur_clarifies",
+    "utterance": "Ramesh ko chawal 100 240 rupaye",
+    "expect": {
+      "intent": "clarify",
+      "reason": "ambiguous_amount"
+    }
+  }
+]

@@ -1,0 +1,88 @@
+// Scenario lint (K13 §3). Every file under evals/scenarios must match a known schema, and every key must be known.
+// A typo in a key fails npm test instead of passing silently.
+import { EXPECT_KEYS } from "./expect";
+
+/** Keys allowed in a conversation turn's `expect` (K13 §3). */
+export const CONV_EXPECT_KEYS = ["outcome", "reply", "readbackTotal", "pending", "entries", "bills", "balance"];
+const TURN_KEYS = ["at", "utterance", "expect"];
+const PARSE_KEYS = ["id", "utterance", "expect"];
+// Scenario-level keys the conversation runner reads (evals/conversation.eval.test.ts): optional overrides of the shop fixture.
+const CONV_KEYS = ["id", "turns", "lang", "customers", "items"];
+const CUSTOMER_KEYS = ["id", "name", "phoneLast4", "lastVisit"];
+const ITEM_KEYS = ["name", "aliases", "unit", "taxRatePercent", "defaultPaise"];
+const SHOP_FILE_KEYS = ["shop", "customers", "items"];
+const BALANCE_KEYS = ["customer", "paise"];
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function unknownKeys(obj: Record<string, unknown>, allowed: string[], where: string): string[] {
+  return Object.keys(obj)
+    .filter((k) => !allowed.includes(k))
+    .map((k) => `${where}: unknown key "${k}" (allowed: ${allowed.join(", ")})`);
+}
+
+function lintParse(doc: unknown): string[] {
+  if (!Array.isArray(doc)) return ["parse.json must be a list"];
+  return doc.flatMap((s, i) => {
+    if (!isObj(s)) return [`parse[${i}] is not an object`];
+    const where = `parse[${i}] ${String(s.id)}`;
+    const out = unknownKeys(s, PARSE_KEYS, where);
+    if (!isObj(s.expect)) return [...out, `${where}: expect must be an object`];
+    out.push(...unknownKeys(s.expect, EXPECT_KEYS as string[], `${where}.expect`));
+    return out;
+  });
+}
+
+function lintConversation(doc: unknown): string[] {
+  if (!Array.isArray(doc)) return ["conversation.json must be a list"];
+  return doc.flatMap((s, i) => {
+    if (!isObj(s)) return [`conversation[${i}] is not an object`];
+    const where = `conversation[${i}] ${String(s.id)}`;
+    const out = unknownKeys(s, CONV_KEYS, where);
+    if (Array.isArray(s.customers)) {
+      s.customers.forEach((c, k) => isObj(c) && out.push(...unknownKeys(c, CUSTOMER_KEYS, `${where}.customers[${k}]`)));
+    }
+    if (Array.isArray(s.items)) {
+      s.items.forEach((it, k) => isObj(it) && out.push(...unknownKeys(it, ITEM_KEYS, `${where}.items[${k}]`)));
+    }
+    if (!Array.isArray(s.turns)) return [...out, `${where}: turns must be a list`];
+    s.turns.forEach((t, j) => {
+      const tw = `${where}.turns[${j}]`;
+      if (!isObj(t)) return out.push(`${tw} is not an object`);
+      out.push(...unknownKeys(t, TURN_KEYS, tw));
+      if (!isObj(t.expect)) return out.push(`${tw}: expect must be an object`);
+      out.push(...unknownKeys(t.expect, CONV_EXPECT_KEYS, `${tw}.expect`));
+      if (isObj(t.expect.balance)) out.push(...unknownKeys(t.expect.balance, BALANCE_KEYS, `${tw}.expect.balance`));
+    });
+    return out;
+  });
+}
+
+function lintShop(doc: unknown): string[] {
+  if (!isObj(doc)) return ["shop.json must be an object"];
+  const out = unknownKeys(doc, SHOP_FILE_KEYS, "shop.json");
+  if (isObj(doc.shop)) out.push(...unknownKeys(doc.shop, ["id", "prefix"], "shop.json.shop"));
+  if (Array.isArray(doc.customers)) {
+    doc.customers.forEach((c, i) => isObj(c) && out.push(...unknownKeys(c, ["id", "name", "phoneLast4", "lastVisit"], `shop.json.customers[${i}]`)));
+  }
+  if (Array.isArray(doc.items)) {
+    doc.items.forEach((it, i) =>
+      isObj(it) && out.push(...unknownKeys(it, ["name", "aliases", "unit", "taxRatePercent", "defaultPaise"], `shop.json.items[${i}]`)),
+    );
+  }
+  return out;
+}
+
+/** Schema per file under evals/scenarios. A file with no schema fails the lint. */
+export const SCENARIO_SCHEMAS: Record<string, (doc: unknown) => string[]> = {
+  "parse/parse.json": lintParse,
+  "conversation/conversation.json": lintConversation,
+  "conversation/shop.json": lintShop,
+};
+
+/** Lints one scenario file, given its path relative to evals/scenarios (e.g. "parse/parse.json"). */
+export function lintScenarioFile(relPath: string, doc: unknown): string[] {
+  const schema = SCENARIO_SCHEMAS[relPath];
+  if (!schema) return [`${relPath}: no lint schema for this file. Add one in evals/lint.ts`];
+  return schema(doc);
+}
