@@ -181,4 +181,15 @@ describe("30 fresh unseen khata, udhaar & end-to-end flow phrases", () => {
     expect(t.outcome).toBe("saved");
     expect(balance(t.session.ledger, "c-anita")).toBe(18000);
   });
+
+  it("#31 non-divisible decimal weight and total (1.5 kg for ₹92.50) saves exact integer paise", () => {
+    const ctx = mkCtx();
+    const s = newSession(SHOP, CUSTOMERS, ITEMS, "hinglish");
+    let t = handle(s, "Mohan ko 1.5 kg poha 92.50 rupaye udhaar", ctx);
+    expect(t.outcome).toBe("readback");
+    expect(t.readbackTotalPaise).toBe(9250);
+    t = handle(t.session, "haan", ctx);
+    expect(t.outcome).toBe("saved");
+    expect(balance(t.session.ledger, "c-mohan")).toBe(9250);
+  });
 });

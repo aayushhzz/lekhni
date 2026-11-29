@@ -18,6 +18,7 @@ import sys
 import threading
 from typing import Any, Callable
 from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 try:
     import edge_tts  # type: ignore[import-not-found]
@@ -137,6 +138,7 @@ class TtsRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Access-Control-Max-Age", "86400")
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
@@ -167,7 +169,7 @@ class TtsRequestHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
-        if path not in ("/tts", "/health"):
+        if path not in ("/tts", "/health", "/ollama/api/chat"):
             self._send_json(404, {"error": "Not found"})
             return
         try:
@@ -185,9 +187,29 @@ class TtsRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(404, {"error": "Not found"})
 
+    def _proxy_ollama_chat(self, raw_body: bytes) -> None:
+        ollama_base = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+        req = Request(
+            f"{ollama_base}/api/chat",
+            data=raw_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=25) as resp:
+                data = resp.read()
+                self.send_response(resp.status)
+                self._send_cors_headers()
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        except Exception as exc:  # noqa: BLE001
+            self._send_json(502, {"error": f"Ollama proxy failed: {type(exc).__name__}"})
+
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
-        if path != "/tts":
+        if path not in ("/tts", "/ollama/api/chat"):
             self._send_json(404, {"error": "Not found"})
             return
 
@@ -205,6 +227,9 @@ class TtsRequestHandler(BaseHTTPRequestHandler):
             return
 
         raw_body = self.rfile.read(length)
+        if path == "/ollama/api/chat":
+            self._proxy_ollama_chat(raw_body)
+            return
         try:
             payload = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):

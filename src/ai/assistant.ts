@@ -888,15 +888,24 @@ async function callGemini(
   return text || null;
 }
 
+let ollamaBackoffUntil = 0;
+
 async function callOllama(
   systemPrompt: string,
   userPrompt: string,
   config: AiConfig,
   jsonMode: boolean,
 ): Promise<string | null> {
+  const inBrowser = typeof window !== "undefined" && typeof window.location !== "undefined";
+  if (inBrowser && Date.now() < ollamaBackoffUntil) return null;
+
   const model = config.model?.trim() || DEFAULT_OLLAMA_MODEL;
   const base = (config.baseUrl?.trim() || DEFAULT_OLLAMA_BASE_URL).replace(/\/+$/, "");
-  const url = base.endsWith("/api/chat") ? base : `${base}/api/chat`;
+  const isHttpsPage = inBrowser && window.location.protocol === "https:";
+  // On HTTPS origins (e.g. Cloudflare Workers), route through the local PNA-enabled proxy on :5055 first so Chrome doesn't hit Ollama's 403 CORS preflight.
+  const url = isHttpsPage && (base.includes("127.0.0.1:11434") || base.includes("localhost:11434"))
+    ? "http://127.0.0.1:5055/ollama/api/chat"
+    : (base.endsWith("/api/chat") ? base : `${base}/api/chat`);
 
   const body = {
     model,
@@ -915,7 +924,10 @@ async function callOllama(
     body: JSON.stringify(body),
   });
 
-  if (!data || typeof data !== "object") return null;
+  if (!data || typeof data !== "object") {
+    if (inBrowser) ollamaBackoffUntil = Date.now() + 60_000;
+    return null;
+  }
   const raw =
     (data as { message?: { content?: string }; response?: string }).message?.content ??
     (data as { response?: string }).response;

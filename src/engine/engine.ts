@@ -73,6 +73,19 @@ function makeLine(itemName: string, qty: number, unit: string, qtyBase: number, 
   };
 }
 
+/**
+ * Builds a bill line whose exact integer total equals `amountPaise`.
+ * Prefers an exact per-unit rate; when no whole-paise rate divides `qtyBase / perUnitBase`
+ * (e.g. 1.5 kg for ₹92.50 = 9250 paise), prices the whole lot (`perUnitBase = qtyBase`, inclusive)
+ * so the ledger keeps exact integer paise with zero silent rounding.
+ */
+function makeLineForTotal(itemName: string, qty: number, unit: string, qtyBase: number, perUnit: number, amountPaise: number, rate: number | null): BillLine {
+  const p = solvePrice(amountPaise, qtyBase, perUnit, rate);
+  if (p !== null) return makeLine(itemName, qty, unit, qtyBase, perUnit, p, rate, false);
+  const label = itemName.includes(`(${qty} ${unit})`) ? itemName : `${itemName} (${qty} ${unit})`;
+  return makeLine(label, 1, "pc", 1, 1, amountPaise, rate, true);
+}
+
 /** Most recent money entry that has not been reversed (undo and correction work on it). */
 function lastLive(l: LedgerState): StoredEntry | null {
   const reversed = new Set(l.entries.flatMap((e) => (e.kind === "reversal" && e.reversesEntryId ? [e.reversesEntryId] : [])));
@@ -234,21 +247,15 @@ function runSale(s: Session, d: Draft, ctx: Ctx): Step {
   if (d.credit && d.customerId === null) return stay(s, t(lang, "ask_credit_customer"), "clarify");
 
   const rate = item.taxRatePercent;
-  let unitPrice: number;
-  let inclusive = false;
+  let line: BillLine;
   if (d.amountPaise !== null) {
-    const p = solvePrice(d.amountPaise, conv.qtyBase, per, rate);
-    if (p === null) return stay(s, t(lang, "rate_not_exact"), "clarify");
-    unitPrice = p;
+    line = makeLineForTotal(item.name, d.qty, d.unit, conv.qtyBase, per, d.amountPaise, rate);
   } else if (item.defaultPaise !== null && d.unit === item.unit) {
     // The shop's MRP is tax-inclusive, so the line total is MRP × qty and tax is backed out of it (K14 §2).
-    unitPrice = item.defaultPaise;
-    inclusive = true;
+    line = makeLine(item.name, d.qty, d.unit, conv.qtyBase, per, item.defaultPaise, rate, true);
   } else {
     return ask(s, { kind: "ask_amount", draft: d }, t(lang, "ask_amount", { qty: String(d.qty), unit: d.unit, item: item.name }), ctx, "asked");
   }
-
-  const line = makeLine(item.name, d.qty, d.unit, conv.qtyBase, per, unitPrice, rate, inclusive);
   return confirmStep({ ...s, pending: null }, {
     kind: "sale", customerId: d.customerId, customerName: d.customerName, credit: d.credit,
     lines: [line], totalPaise: line.linePaise, replaces: d.replaces, low: d.low,
@@ -281,9 +288,7 @@ function startCorrectionSaved(s: Session, amount: number | null, ctx: Ctx): Step
   const bill = s.ledger.bills.find((b) => b.entryId === e.id);
   if (!bill || bill.lines.length !== 1) return stay(s, t(lang, "correction_multi"), "clarify");
   const l = bill.lines[0];
-  const p = solvePrice(amount, l.qtyBase, l.perUnitBase, l.taxRatePercent);
-  if (p === null) return stay(s, t(lang, "rate_not_exact"), "clarify");
-  const line = makeLine(l.itemName, l.qty, l.unit, l.qtyBase, l.perUnitBase, p, l.taxRatePercent);
+  const line = makeLineForTotal(l.itemName, l.qty, l.unit, l.qtyBase, l.perUnitBase, amount, l.taxRatePercent);
   return confirmStep(s, {
     kind: "sale", customerId: bill.customerId, customerName: nameOf(s.customers, bill.customerId),
     credit: e.kind === "credit_sale", lines: [line], totalPaise: line.linePaise, replaces: { billId: bill.id }, low: false,
@@ -387,9 +392,7 @@ function amend(s: Session, w: Write, amount: number, prompt: string, ctx: Ctx): 
   if (w.kind === "undo") return stay(s, t(lang, "reprompt", { prompt }), "asked");
   if (w.lines.length !== 1) return stay(s, t(lang, "correction_multi"), "asked");
   const l = w.lines[0];
-  const p = solvePrice(amount, l.qtyBase, l.perUnitBase, l.taxRatePercent);
-  if (p === null) return stay(s, t(lang, "rate_not_exact"), "asked");
-  const line = makeLine(l.itemName, l.qty, l.unit, l.qtyBase, l.perUnitBase, p, l.taxRatePercent);
+  const line = makeLineForTotal(l.itemName, l.qty, l.unit, l.qtyBase, l.perUnitBase, amount, l.taxRatePercent);
   return confirmStep({ ...s, pending: null }, { ...w, lines: [line], totalPaise: line.linePaise, low: false }, ctx);
 }
 
