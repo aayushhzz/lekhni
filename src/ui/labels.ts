@@ -7,7 +7,11 @@ export const LABELS = {
   bar_label: { hi: "लेखनी एजेंट", hinglish: "Lekhni agent", en: "Lekhni agent" },
   bar_history: { hi: "बातचीत", hinglish: "Baatcheet", en: "Chat" },
   bar_close: { hi: "बंद करें", hinglish: "Band karein", en: "Close" },
-  bar_ready: { hi: "बोलिए या लिखिए", hinglish: "Boliye ya likhiye", en: "Speak or type" },
+  bar_ready: {
+    hi: "माइक दबाएँ, Wispr Flow से बोलें, या लिखें…",
+    hinglish: "Mic dabayein, Wispr Flow se bolein, ya likhein…",
+    en: "Tap mic, dictate with Wispr Flow, or type…",
+  },
   type_placeholder: { hi: "जैसे: रमेश को 2 किलो आटा 100 रुपये उधार", hinglish: "Jaise: Ramesh ko 2 kg atta 100 rupaye udhaar", en: "For example: Ramesh 2 kg flour 100 rupees credit" },
   send: { hi: "भेजें", hinglish: "Bhejo", en: "Send" },
   today_total: { hi: "आज का कुल", hinglish: "Aaj ka total", en: "Today's total" },

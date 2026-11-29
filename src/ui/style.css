@@ -681,6 +681,24 @@ body { padding-top: var(--agent-h, 0px); }
 @media (max-width: 360px) {
   .agent-form { gap: 6px; }
 }
+/* Subtle Editorial Footer & Usage Tips */
+.site-footer {
+  margin-top: 28px;
+  padding: 16px 4px 8px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.footer-tips { margin: 0; line-height: 1.5; }
+.footer-links {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  font-weight: 600;
+}
+.footer-links a { color: var(--primary); text-decoration: none; }
+.footer-links a:hover { text-decoration: underline; }
+
 @media (prefers-reduced-motion: reduce) {
   .agent-bar { transition: none; }
   .agent-bar.is-live .agent-status::before { animation: none; }

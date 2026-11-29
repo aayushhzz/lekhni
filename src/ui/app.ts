@@ -1424,6 +1424,25 @@ const TITLES: Record<View["name"], LabelKey> = {
   bills: "bills_title", bill: "bills_title", setup: "setup_title", today: "today_title",
 };
 
+function siteFooter(): string {
+  const lang = currentLang();
+  const tips = lang === "hi"
+    ? "टिप्स: किसी भी पेज पर माइक दबाएँ (ब्राउज़र में लोकल Whisper) या बिना बॉक्स चुने सीधे Wispr Flow से बोलें / टाइप करें — अपने आप इनपुट ले लेता है।"
+    : lang === "en"
+      ? "Tips: Tap the mic on any page (in-browser local Whisper), or dictate with Wispr Flow / start typing anywhere without clicking the text box — input is captured automatically."
+      : "Tips: Kisi bhi page par mic dabayein (browser mein local Whisper), ya text box click kiye bina seedha Wispr Flow se bolein / type karein — input apne aap le leta hai.";
+  return `<footer class="site-footer">
+    <p class="footer-tips">${esc(tips)}</p>
+    <div class="footer-links">
+      <a href="https://github.com/aayushhzz/lekhni" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <span aria-hidden="true">·</span>
+      <a href="https://youtu.be/iWxXVxmbZN4" target="_blank" rel="noopener noreferrer">Demo Video</a>
+      <span aria-hidden="true">·</span>
+      <span>100% Local · Zero API Keys</span>
+    </div>
+  </footer>`;
+}
+
 function render(): void {
   const app = document.getElementById("app");
   if (!app) return;
@@ -1452,6 +1471,7 @@ function render(): void {
     <div class="main-col">
       ${header(title, back)}
       ${body}
+      ${siteFooter()}
     </div>
   </div>`;
   const transcript = document.getElementById("transcript");
@@ -1701,8 +1721,33 @@ document.addEventListener("keydown", (e) => {
     focusBar();
     return;
   }
-  // Wispr Flow idle keystroke/paste capture on any page, without stealing focus from forms.
+  // Wispr Flow idle keystroke capture on any page, without stealing focus from forms.
   if (shouldCaptureIdleKey(e.target, e.key, e.metaKey || e.ctrlKey)) focusBar();
+});
+
+// Wispr Flow idle paste capture on any page (e.g. Cmd+V injection when focus is outside a form field).
+document.addEventListener("paste", (e) => {
+  if (!saved.session) return;
+  const t = e.target as HTMLElement | null;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  const text = e.clipboardData?.getData("text")?.trim();
+  if (!text) return;
+  e.preventDefault();
+  const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
+  if (!box) return;
+  box.focus();
+  box.value = text;
+  ui.draft = text;
+  writeDraft(text);
+  syncBarSend();
+  wispr.handleInput({ value: text, inputType: "insertFromPaste", data: text });
+});
+
+// Refocus the command bar on desktop when returning to the tab (unless another form input is active).
+window.addEventListener("focus", () => {
+  if (!saved.session || !window.matchMedia("(pointer: fine)").matches) return;
+  const a = document.activeElement as HTMLElement | null;
+  if (!a || (!a.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) focusBar();
 });
 
 document.addEventListener("submit", (e) => {
