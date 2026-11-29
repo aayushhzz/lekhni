@@ -4,10 +4,6 @@ Voice-first khata (credit ledger) and GST-ready billing for Indian kirana shops.
 
 **Live app:** https://lekhni.aayushacc5.workers.dev
 
-[![Test and deploy](https://github.com/aayushhzz/lekhni/actions/workflows/deploy.yml/badge.svg)](https://github.com/aayushhzz/lekhni/actions/workflows/deploy.yml)
-
-Every push to `main` runs the type-check, tests and evals, then redeploys the Cloudflare Worker.
-
 ## Run it with one command
 
 You need Docker. No API key, no `.env` file and no account is needed.
