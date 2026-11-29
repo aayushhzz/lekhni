@@ -104,14 +104,14 @@ describe("chat interpretation", () => {
 
   it("says so in one line and uses the parser when the model is down", async () => {
     const c = fakeClient({ down: true });
-    const r = await interpretChat("Gupta ji ka hisaab batao", c, "hinglish");
+    const r = await interpretChat("Gupta ji se paisa lena hai kya", c, "hinglish");
     expect(r.source).toBe("parser");
     expect(r.command.intent).toBe("unknown");
     expect(r.line).toBe(aiLine("hinglish", "fallback_parser"));
   });
 
   it("says so when no client is configured", async () => {
-    const r = await interpretChat("Gupta ji ka hisaab batao", null, "en");
+    const r = await interpretChat("Gupta ji se paisa lena hai kya", null, "en");
     expect(r.line).toBe(aiLine("en", "fallback_parser"));
   });
 
@@ -120,7 +120,7 @@ describe("chat interpretation", () => {
       installedList: ["qwen3:8b"],
       reply: () => '{"rewrite":"Gupta ji ka balance batao"}',
     });
-    const r = await interpretChat("Gupta ji ka hisaab batao", c);
+    const r = await interpretChat("Gupta ji se paisa lena hai kya", c);
     expect(r.source).toBe("model");
     expect(r.command).toMatchObject({ intent: "query_balance", customer: "Gupta ji" });
   });
@@ -130,20 +130,20 @@ describe("chat interpretation", () => {
       installedList: ["qwen3:8b"],
       reply: () => '{"rewrite":"Gupta ji ko 250 rupaye udhaar"}',
     });
-    const r = await interpretChat("Gupta ji wala hisaab batao", c);
+    const r = await interpretChat("Gupta ji se paisa lena hai kya", c);
     expect(r.source).toBe("parser");
     expect(r.command.intent).toBe("unknown");
   });
 
   it("refuses a restatement the gate would not accept (not one of the known actions)", async () => {
     const c = fakeClient({ installedList: ["qwen3:8b"], reply: () => '{"rewrite":"haan"}' });
-    const r = await interpretChat("Gupta ji wala hisaab batao", c);
+    const r = await interpretChat("Gupta ji se paisa lena hai kya", c);
     expect(r.source).toBe("parser");
   });
 
   it("refuses malformed JSON without a line, since the model did answer", async () => {
     const c = fakeClient({ installedList: ["qwen3:8b"], reply: () => "not json" });
-    const r = await interpretChat("Gupta ji wala hisaab batao", c);
+    const r = await interpretChat("Gupta ji se paisa lena hai kya", c);
     expect(r.source).toBe("parser");
     expect(r.line).toBe(aiLine("hinglish", "fallback_parser"));
   });

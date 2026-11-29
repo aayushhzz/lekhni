@@ -8,17 +8,19 @@ import type { Command, ItemPart } from "./types";
 const YES = new Set(["haan", "haa", "ha", "ji", "sahi", "theek", "thik", "ok", "okay", "yes", "yeah", "correct", "हाँ", "हां", "जी", "सही", "ठीक"]);
 const NO = new Set(["nahi", "nahin", "na", "galat", "no", "nope", "नहीं", "ना", "गलत"]);
 const GREET = new Set(["namaste", "namaskar", "hello", "hi", "suno", "नमस्ते"]);
-const UNDO_WORDS = new Set(["hata", "hatao", "undo", "cancel", "pichli"]);
+const UNDO_WORDS = new Set(["hata", "hatao", "undo", "cancel", "pichli", "हटाओ", "हटा", "पिछली", "कैंसल", "रद्द"]);
 const CUSTOMER_MARK = new Set(["ko", "को", "ne", "ने"]);
+const PAYMENT_FROM_MARK = new Set(["se", "से"]);
 const BALANCE_MARK = new Set(["ka", "ki", "ke", "का", "की", "के"]);
-const CREDIT = new Set(["udhaar", "udhar", "udhari", "baaki", "credit", "likh", "उधार", "बाकी", "उधारी"]);
+const CREDIT = new Set(["udhaar", "udhar", "udhari", "udaahar", "baaki", "baki", "credit", "likh", "उधार", "बाकी", "उधारी"]);
 const CASH = new Set(["cash", "nakad", "nagad", "नकद", "कैश"]);
-const PAYMENT_VERB = new Set(["diye", "diya", "paid", "payment", "wapas", "mile", "दिए", "दिया", "दिये", "मिले", "वापस", "भुगतान"]);
+const PAYMENT_VERB = new Set(["diye", "diya", "paid", "payment", "wapas", "mile", "jama", "vasooli", "bhej", "bheja", "bheje", "bheji", "दिए", "दिया", "दिये", "मिले", "वापस", "भुगतान", "जमा", "वसूली", "भेजा", "भेजे"]);
 const PER = new Set(["per", "bhav", "rate", "dar"]);
-const BALANCE_WORDS = new Set(["balance", "bakaya", "बकाया"]);
-const OWED = new Set(["kiska", "kiske", "sabka", "sabhi", "list"]);
-const TOTAL_WORDS = new Set(["total", "kitna", "kitne", "hisaab", "bika", "bikri"]);
-const RUPEE = new Set(["rupaye", "rupees", "rupee", "rupya", "rs", "रुपये", "रुपए", "रुपया"]);
+const BALANCE_WORDS = new Set(["balance", "bakaya", "khata", "hisaab", "hisab", "बकाया", "खाता", "हिसाब"]);
+const OWED = new Set(["kiska", "kiske", "sabka", "sabhi", "list", "किसका", "किसके", "सबका", "सभी"]);
+const TODAY_WORDS = new Set(["aaj", "आज"]);
+const TOTAL_WORDS = new Set(["total", "kitna", "kitne", "hisaab", "hisab", "bika", "bikri", "हिसाब", "बिक्री", "बिका", "कुल"]);
+const RUPEE = new Set(["rupaye", "rupees", "rupee", "rupya", "rupe", "rupay", "rs", "रुपये", "रुपए", "रुपया"]);
 const FILLER = new Set([
   "hai", "hain", "mujhe", "mera", "meri", "chahiye", "aur", "batao", "bata", "kitna", "kaisa", "kaisi",
   "karo", "kar", "banwana", "dena", "lo", "bhi", "aaj", "kal", "last", "wali", "entry", "sabka", "kiska",
@@ -58,14 +60,16 @@ function decimalRupeesToPaise(token: string, scale = 1): number | null {
   return Number.isSafeInteger(paise) ? paise : null;
 }
 
+const AUX_DO_PREV = new Set(["likh", "kar", "de", "bata", "jod", "bana", "hata", "bhej", "jama", "chada", "chadha", "daal", "dal", "rakh", "laga"]);
+
 /** A maximal run of number tokens: [start, end). */
 function numberRuns(low: string[]): { start: number; end: number }[] {
   const runs: { start: number; end: number }[] = [];
   let i = 0;
   while (i < low.length) {
-    if (isNum(low[i])) {
+    if (isNum(low[i]) && !(low[i] === "do" && i > 0 && AUX_DO_PREV.has(low[i - 1]))) {
       const start = i;
-      while (i < low.length && isNum(low[i])) i++;
+      while (i < low.length && isNum(low[i]) && !(low[i] === "do" && i > 0 && AUX_DO_PREV.has(low[i - 1]))) i++;
       runs.push({ start, end: i });
     } else {
       i++;
@@ -132,37 +136,55 @@ export function parse(text: string): Command {
   if (n <= 3 && GREET.has(low[0])) return { intent: "greeting" };
 
   // 5. Today's total.
-  if (low.includes("aaj") && has(TOTAL_WORDS)) return { intent: "query_daily_total" };
+  if (has(TODAY_WORDS) && has(TOTAL_WORDS)) return { intent: "query_daily_total" };
 
   // 6. Who owes what.
-  if (has(OWED)) return { intent: "query_owed_list" };
+  if (has(OWED) || ((low.includes("kis") || low.includes("किस")) && has(CREDIT))) return { intent: "query_owed_list" };
 
-  // 7. One customer's balance: "Sharma ji ka balance batao", "Sharma ji ka kitna baaki hai".
+  // 7. One customer's balance: "Sharma ji ka balance batao", "Sharma ji ka kitna baaki hai", "Ramesh balance".
   const isCustomerBalanceQuery =
     has(BALANCE_WORDS) ||
-    (runs.length === 0 && has(BALANCE_MARK) && (low.includes("baaki") || low.includes("बाकी") || (low.includes("kitna") && !low.includes("aaj"))));
+    (runs.length === 0 && has(BALANCE_MARK) && (has(CREDIT) || (low.includes("kitna") && !has(TODAY_WORDS))));
   if (isCustomerBalanceQuery) {
     const mark = low.findIndex((w) => BALANCE_MARK.has(w));
-    if (mark <= 0) return clarify("Kis customer ka balance chahiye?", "unclear_customer");
-    return { intent: "query_balance", customer: words.slice(0, mark).join(" ") };
+    if (mark > 0) return { intent: "query_balance", customer: words.slice(0, mark).join(" ") };
+    const balIdx = low.findIndex((w) => BALANCE_WORDS.has(w));
+    if (balIdx > 0 && !low.slice(0, balIdx).some((w) => isNum(w) || FILLER.has(w))) {
+      return { intent: "query_balance", customer: words.slice(0, balIdx).join(" ") };
+    }
+    return clarify("Kis customer ka balance chahiye?", "unclear_customer");
   }
 
   // Shared facts for the money intents.
   const unitIdx = low.findIndex((w) => unitInfo(w) !== null);
   const unit = unitIdx >= 0 ? unitInfo(low[unitIdx]) : null;
-  const qtyRun = unitIdx >= 0 ? runs.find((r) => r.end === unitIdx) : undefined;
+  let qtyRun = unitIdx >= 0 ? runs.find((r) => r.end === unitIdx) : undefined;
+  // Countable items without explicit unit ("3 biscuit 60 rs cash"): if one run is tagged with RUPEE and the other isn't, separate qty vs amount.
+  if (!qtyRun && unit === null && runs.length === 2 && !low.includes("aur")) {
+    const rupeeTagged = runs.filter((r) => r.end < n && RUPEE.has(low[r.end]));
+    if (rupeeTagged.length === 1) {
+      qtyRun = runs.find((r) => r !== rupeeTagged[0]);
+    }
+  }
   const amountRuns = runs.filter((r) => r !== qtyRun);
   const markIdx = low.findIndex((w) => CUSTOMER_MARK.has(w));
   const customerWords = markIdx > 0 ? words.slice(0, markIdx) : [];
   const customer = customerWords.length > 0 && !customerWords.some((_, i) => isNum(low[i])) ? customerWords.join(" ") : null;
 
-  // 8. Payment received: "Ramesh ne 500 rupaye diye".
+  // 8. Payment received: "Ramesh ne 500 rupaye diye", "Ramesh paid 200 rupees", "Sunita se 120 rupaye mile".
   if (has(PAYMENT_VERB) && amountRuns.length > 0) {
     if (amountRuns.length > 1) return clarify("Kitne rupaye mile? Ek hi amount boliye.", "ambiguous_amount");
-    if (customer === null) return clarify("Kis customer ne payment diya?", "unclear_customer");
+    let payCustomer = customer;
+    if (payCustomer === null) {
+      const fromIdx = low.findIndex((w) => PAYMENT_FROM_MARK.has(w) || w === "paid");
+      if (fromIdx > 0 && !low.slice(0, fromIdx).some((w) => isNum(w))) {
+        payCustomer = words.slice(0, fromIdx).join(" ");
+      }
+    }
+    if (payCustomer === null) return clarify("Kis customer ne payment diya?", "unclear_customer");
     const paise = amountPaise(low.slice(amountRuns[0].start, amountRuns[0].end));
     if (paise === null) return clarify("Amount samajh nahi aaya, phir se boliye.", "ambiguous_amount");
-    return { intent: "payment", customer, amountPaise: paise, confidence: confidenceOf(low, amountRuns[0]) };
+    return { intent: "payment", customer: payCustomer, amountPaise: paise, confidence: confidenceOf(low, amountRuns[0]) };
   }
 
   // 9. Sale. Needs a unit or an amount; a bare sentence is unknown.
