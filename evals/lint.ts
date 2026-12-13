@@ -109,7 +109,15 @@ function lintCollections(doc: unknown): string[] {
   });
 }
 
+// K22 §6: the demo flow. One seeded run, read in order by evals/demo.eval.test.ts.
+const DEMO_KEYS = ["id", "now", "shop", "customers", "entries", "commitments", "cashOnHand", "briefing", "ask", "record", "expect"];
+function lintDemo(doc: unknown): string[] {
+  if (!isObj(doc)) return ["demo.json must be an object"];
+  return unknownKeys(doc, DEMO_KEYS, "demo");
+}
+
 export const SCENARIO_SCHEMAS: Record<string, (doc: unknown) => string[]> = {
+  "demo/demo.json": lintDemo,
   "collections/collections.json": lintCollections,
   "parse/parse.json": lintParse,
   "conversation/conversation.json": lintConversation,

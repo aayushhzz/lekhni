@@ -18,6 +18,7 @@ export interface REvent {
   level?: number;          // queue only
   until?: string;          // snooze only: ISO-8601, after `now`
   reason?: string;         // close: required; promise/paid_claim: the shopkeeper's note
+  promisedOn?: string;     // promise only, optional: YYYY-MM-DD (IST) the customer said they would pay by (K22 §3b)
 }
 
 export interface CollectionsState {
@@ -34,6 +35,7 @@ export interface Reminder {
   snoozeUntil: string | null;
   outcome: "promised" | "paid_claimed" | "no_response" | null;
   closeReason: string | null;
+  promisedOn: string | null;
 }
 
 export const OPEN_STATUSES: RStatus[] = ["queued", "approved", "shared", "promised", "paid_claimed", "no_response", "snoozed", "do_not_remind"];
@@ -61,7 +63,7 @@ export function project(state: CollectionsState): Reminder[] {
     if (e.type === "queue") {
       byId.set(e.reminderId, {
         id: e.reminderId, customerId: e.customerId ?? "", level: e.level ?? 1, status: "queued",
-        createdAt: e.at, shareAt: null, snoozeUntil: null, outcome: null, closeReason: null,
+        createdAt: e.at, shareAt: null, snoozeUntil: null, outcome: null, closeReason: null, promisedOn: null,
       });
       continue;
     }
@@ -76,6 +78,7 @@ export function project(state: CollectionsState): Reminder[] {
       snoozeUntil: e.type === "snooze" ? (e.until ?? null) : e.type === "wake" ? null : r.snoozeUntil,
       outcome: OUTCOME[e.type] ?? r.outcome,
       closeReason: e.type === "close" ? (e.reason ?? null) : r.closeReason,
+      promisedOn: e.type === "promise" ? (e.promisedOn ?? null) : r.promisedOn,
     });
   }
   return [...byId.values()];

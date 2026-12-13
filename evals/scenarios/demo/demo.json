@@ -1,0 +1,29 @@
+{
+  "id": "k22-demo",
+  "now": "2026-12-16T10:00:00+05:30",
+  "shop": { "name": "Test Kirana", "upiId": "testshop@upi" },
+  "customers": [
+    { "id": "d-sharma", "name": "Sharma ji", "phone": "+919800000001", "consent": true },
+    { "id": "d-mohan", "name": "Mohan Lal", "phone": "+919800000002", "consent": true },
+    { "id": "d-geeta", "name": "Geeta", "phone": null, "consent": false }
+  ],
+  "entries": [
+    { "customerId": "d-mohan", "kind": "credit_sale", "amountPaise": 300000, "createdAt": "2026-10-20T10:00:00+05:30" },
+    { "customerId": "d-geeta", "kind": "credit_sale", "amountPaise": 60000, "createdAt": "2026-10-25T10:00:00+05:30" },
+    { "customerId": null, "kind": "cash_sale", "amountPaise": 45000, "createdAt": "2026-12-15T11:00:00+05:30" }
+  ],
+  "commitments": [
+    { "label": "Tempo bhada", "amountPaise": 2000000, "dueDate": "2026-12-19" }
+  ],
+  "cashOnHand": { "paise": 500000, "asOf": "2026-12-16" },
+  "briefing": { "yesterday": "2026-12-15", "salesPaise": 45000, "collectedPaise": 0 },
+  "ask": { "utterance": "Sabse zyada udhaar kiska hai?", "customerName": "Mohan Lal", "balancePaise": 300000 },
+  "record": { "utterance": "Sharma ji ko 2 kilo atta 120 mein udhaar", "confirm": "haan", "customerId": "d-sharma", "readbackPaise": 12000 },
+  "expect": {
+    "alerts": ["overdue:d-mohan", "overdue:d-geeta", "cash_shortage:2026-12-19"],
+    "shortfallPaise": 1500000,
+    "coverIds": ["d-mohan", "d-geeta"],
+    "queueIds": ["d-mohan"],
+    "noPhoneIds": ["d-geeta"]
+  }
+}
