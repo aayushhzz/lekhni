@@ -21,6 +21,8 @@ export interface Profile {
 export interface Saved {
   session: Session | null;
   profile: Profile | null;
+  /** K17 §2.1: the full phone and its consent, per customer id. Kept on this phone only; never logged. */
+  phones?: Record<string, { phone: string; consent: { at: string; recordedBy: string } }>;
 }
 
 export interface KeyValueStore {
@@ -34,7 +36,7 @@ export function loadSaved(store: KeyValueStore | null): Saved {
     const raw = store?.getItem(STORAGE_KEY);
     if (!raw) return { session: null, profile: null };
     const v = JSON.parse(raw) as Saved;
-    return { session: v.session ?? null, profile: v.profile ?? null };
+    return { session: v.session ?? null, profile: v.profile ?? null, phones: v.phones ?? {} };
   } catch {
     return { session: null, profile: null };
   }

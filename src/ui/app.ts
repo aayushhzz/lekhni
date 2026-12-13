@@ -4,9 +4,13 @@
 import { formatINR } from "../domain/money";
 import { buildMessage } from "../share/messages";
 import { shareText } from "../share/textShare";
-import { addCustomerOutcome, daysSinceLastPayment, runningBalances, statementLines } from "./customerRules";
+import { addCustomerOutcome, daysSinceLastPayment, khataFilter, renameOutcome, runningBalances, savePhoneOutcome, statementLines, type KhataChip } from "./customerRules";
+import { NoticeQueue, INFO_FADE_MS, type NoticeType } from "./notices";
+import { pendingExpired } from "./pendingActions";
+import { billActionGroups } from "./billActions";
+import type { Actor } from "../auth/writes";
 import { whatsAppLink } from "../share/whatsapp";
-import type { Item, Lang, Session, TaxStatus } from "../engine/types";
+import type { Customer, Item, Lang, Session, TaxStatus } from "../engine/types";
 import { balance, cancelBill, LedgerError, reverseEntry } from "../ledger/ledger";
 import { checkBill, checkBillNumbers, checkBills, checkLedger, checkSingleShop } from "../ledger/invariants";
 import type { Bill, StoredEntry } from "../ledger/types";
@@ -35,6 +39,8 @@ import { VoiceInput } from "../voice/service";
 import { openLocalStore, startSyncHook, type SyncHook } from "../sync/hook";
 import { httpTransport, type SyncConfig } from "../sync/httpTransport";
 import type { OwnerStatus } from "../sync/status";
+import type { SyncState } from "../sync/engine";
+import { syncChipText } from "./syncChip";
 import { DailyCostCap } from "../voice/cap";
 import { voiceReply } from "../voice/replies";
 import { buildDemoSaved } from "./demoData";
@@ -73,7 +79,9 @@ interface Ui {
   ttsState: TtsState;
   voiceOut: boolean;
   theme: "light" | "dark" | null;
-  notice: string | null;
+  notices: NoticeQueue;
+  chip: KhataChip;
+  renameOpen: boolean;
   dup: { existingId: string; name: string } | null;   // K17 §2.2: a name that already exists, until the user picks
   lang: Lang;
   setupRows: SetupRow[];
@@ -195,7 +203,9 @@ const ui: Ui = {
   ttsState: "idle",
   voiceOut: readVoiceOut(),
   theme: readTheme(),
-  notice: null,
+  notices: new NoticeQueue(),
+  chip: "all",
+  renameOpen: false,
   dup: null,
   lang: "hinglish",
   setupRows: [],
@@ -238,8 +248,13 @@ function readSyncConfig(): SyncConfig | null {
   } catch { return null; }
 }
 
+let syncRaw: Pick<SyncState, "status" | "pending"> | null = null;
+function chipText(): string {
+  return syncStatus && syncRaw ? syncChipText(currentLang(), syncRaw, syncStatus.text) : "";
+}
+
 function syncChipHtml(): string {
-  const chip = `<span class="badge ${syncStatus ? TONE[syncStatus.tone] : "zero"}" id="sync-chip" role="status">${esc(syncStatus?.text ?? "")}</span>`;
+  const chip = `<span class="badge ${syncStatus ? TONE[syncStatus.tone] : "zero"}" id="sync-chip" role="status">${esc(chipText())}</span>`;
   const warn = storageKept ? "" : ` <span class="badge due">${esc(L("storage_warn"))}</span>`;
   return `<span class="sync-line">${chip}${warn}</span>`;
 }
@@ -247,7 +262,7 @@ function syncChipHtml(): string {
 function paintSync(): void {
   const el = document.getElementById("sync-chip");
   if (!el || !syncStatus) return;
-  el.textContent = syncStatus.text;
+  el.textContent = chipText();
   el.className = `badge ${TONE[syncStatus.tone]}`;
 }
 
@@ -256,7 +271,7 @@ async function bootSync(): Promise<void> {
   syncHook = await startSyncHook({
     store: await openLocalStore(),
     transport: cfg ? httpTransport(cfg) : undefined,
-    onStatus: (s) => { syncStatus = s; paintSync(); },
+    onStatus: (st, raw) => { syncStatus = st; syncRaw = raw; paintSync(); },
   });
   syncHook.record(saved.session?.ledger.entries ?? []);
   // K09 §4: ask the browser to keep this origin's storage. "false" means it may be evicted, so the owner is warned.
@@ -404,7 +419,7 @@ function loadFullDemo(): void {
   saved = buildDemoSaved(currentLang(), dayKeyOf(nowCtx()));
   ui.lines = [];
   ui.suggestions = [];
-  ui.notice = null;
+  ui.notices.clear();
   ui.confirm = null;
   ui.view = { name: "home" };
   persist();
@@ -420,7 +435,7 @@ function loadFullDemo(): void {
 function runText(text: string): void {
   const s = saved.session;
   const clean = text.trim();
-  if (!s) { ui.view = { name: "setup" }; ui.notice = L("setup_needed"); render(); return; }
+  if (!s) { ui.view = { name: "setup" }; say(L("setup_needed"), "error"); render(); return; }
   if (clean === "") return;
   wispr.cancel();
 
@@ -498,7 +513,7 @@ function applyBarResult(r: BarResult, clean: string): void {
     ui.draft = "";
     writeDraft("");
     syncBarBox();
-    ui.notice = null;
+    ui.notices.clear();
     ui.aiThinking = true;
     render();
     const ctx = currentScreenContext();
@@ -522,7 +537,7 @@ function applyBarResult(r: BarResult, clean: string): void {
   ui.draft = "";
   writeDraft("");
   syncBarBox();
-  ui.notice = null;
+  ui.notices.clear();
   persist();
   render();
   if (turn.outcome === "saved") {
@@ -562,7 +577,7 @@ async function listen(): Promise<void> {
   if (micRun) { endMic("user"); return; }
   if (micStarting) return;
   if (!voiceSupported()) {
-    ui.notice = L("no_voice");
+    say(L("no_voice"));
     render();
     document.getElementById("typebox")?.focus();
     return;
@@ -570,21 +585,21 @@ async function listen(): Promise<void> {
   micStarting = true;
   playTone(520, 75);
   ui.listening = true;
-  ui.notice = voiceReply(s.lang, "model_loading");
+  say(voiceReply(s.lang, "model_loading"));
   render();
   let shown = -1;
   try {
     await localStt.ensureLoaded(({ percent }) => {
       if (percent === null || percent - shown < 5) return;
       shown = percent;
-      ui.notice = `${voiceReply(s.lang, "model_loading")} ${percent}%`;
+      say(`${voiceReply(s.lang, "model_loading")} ${percent}%`);
       render();
     });
   } catch {
     // The model did not load. Typing still works; the notice says so.
     micStarting = false;
     ui.listening = false;
-    ui.notice = voiceReply(s.lang, "type_instead");
+    say(voiceReply(s.lang, "type_instead"));
     render();
     document.getElementById("typebox")?.focus();
     return;
@@ -595,7 +610,7 @@ async function listen(): Promise<void> {
   } catch {
     micStarting = false;
     ui.listening = false;
-    ui.notice = voiceReply(s.lang, "mic_denied");
+    say(voiceReply(s.lang, "mic_denied"));
     render();
     document.getElementById("typebox")?.focus();
     return;
@@ -606,7 +621,7 @@ async function listen(): Promise<void> {
   run.timer = window.setInterval(() => micTick(run), 250);
   micRun = run;
   micStarting = false;
-  ui.notice = voiceReply(s.lang, "listening");
+  say(voiceReply(s.lang, "listening"));
   render();
 }
 
@@ -629,7 +644,7 @@ function queueSegment(run: MicRun): boolean {
   const pcm = run.capture.take();
   if (pcm.length < STT_RATE / 4 || !hasSpeechEnergy(pcm)) return false; // under 0.25s or pure silence: nothing to send
   const blob = encodeWav(pcm); // in memory for this one call; dropped after transcription
-  ui.notice = run.lang === "en" ? "Transcribing…" : run.lang === "hi" ? "समझ रहा हूँ…" : "Samajh raha hoon…";
+  say(run.lang === "en" ? "Transcribing…" : run.lang === "hi" ? "समझ रहा हूँ…" : "Samajh raha hoon…");
   render();
   run.queue = run.queue.then(async () => {
     const s = saved.session;
@@ -638,13 +653,13 @@ function queueSegment(run: MicRun): boolean {
       hintTerms: s ? [...s.items.map((i) => i.name), ...s.customers.map((c) => c.name)] : [],
     });
     if (!out.ok) {
-      if (out.reason !== "silence") { ui.notice = out.message; render(); }
-      else if (micRun === run) { ui.notice = voiceReply(run.lang, "listening"); render(); }
-      else { ui.notice = null; render(); }
+      if (out.reason !== "silence") { say(out.message, "error"); render(); }
+      else if (micRun === run) { say(voiceReply(run.lang, "listening")); render(); }
+      else { ui.notices.clear(); render(); }
       return;
     }
     run.ctl.text(Date.now());
-    ui.notice = null;
+    ui.notices.clear();
     const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
     if (box) box.value = out.text; // the transcript appears in the composer as typed text
     runText(out.text);
@@ -665,7 +680,7 @@ function endMic(reason: "user" | "idle"): void {
   micRun = null;
   run.capture.close();
   ui.listening = false;
-  if (!queued) ui.notice = voiceReply(run.lang, "mic_closed");
+  if (!queued) say(voiceReply(run.lang, "mic_closed"));
   render();
 }
 
@@ -673,13 +688,13 @@ function addCustomer(name: string, force = false): void {
   const s = saved.session;
   if (!s) return;
   const r = addCustomerOutcome(s.customers, name, newId, force);
-  if (r.kind === "empty") { ui.notice = L("need_name"); render(); return; }
-  if (r.kind === "duplicate") { ui.dup = { existingId: r.existingId, name: r.name }; ui.notice = null; render(); return; }
+  if (r.kind === "empty") { say(L("need_name"), "error"); render(); return; }
+  if (r.kind === "duplicate") { ui.dup = { existingId: r.existingId, name: r.name }; ui.notices.clear(); render(); return; }
   const c = r.customer;
   saved = { ...saved, session: { ...s, customers: [...s.customers, c] } };
   ui.dup = null;
   ui.newOpen = false;
-  ui.notice = null;
+  ui.notices.clear();
   persist();
   ui.view = { name: "customer", id: c.id };
   render();
@@ -692,11 +707,11 @@ function reverseMoneyEntry(entryId: string): void {
     const ledger = reverseEntry(s.ledger, { reversalId: newId(), entryId, createdAt: nowCtx().now, confirmedByUser: true });
     saved = { ...saved, session: { ...s, ledger } };
     hapticTick(navigator);
-    ui.notice = null;
+    ui.notices.clear();
     persist();
   } catch (e) {
     if (!(e instanceof LedgerError)) throw e;
-    ui.notice = L("err_refused");
+    say(L("err_refused"), "error");
   }
   ui.confirm = null;
   render();
@@ -705,16 +720,16 @@ function reverseMoneyEntry(entryId: string): void {
 function cancelSavedBill(billId: string, reason: string): void {
   const s = saved.session;
   if (!s) return;
-  if (reason.trim() === "") { ui.notice = L("need_name"); render(); return; }
+  if (reason.trim() === "") { say(L("need_name"), "error"); render(); return; }
   try {
     const ledger = cancelBill(s.ledger, { billId, reversalId: newId(), reason: reason.trim(), createdAt: nowCtx().now, confirmedByUser: true });
     saved = { ...saved, session: { ...s, ledger } };
     hapticTick(navigator);
-    ui.notice = null;
+    ui.notices.clear();
     persist();
   } catch (e) {
     if (!(e instanceof LedgerError)) throw e;
-    ui.notice = L("err_refused");
+    say(L("err_refused"), "error");
   }
   ui.confirm = null;
   render();
@@ -727,10 +742,10 @@ async function shareBill(text: string): Promise<void> {
     copy: (t) => nav.clipboard.writeText(t),
   });
   if (r === "cancelled") return;
-  if (r === "shared") ui.notice = null;
-  else if (r === "copied") ui.notice = L("copied");
-  else if (r === "share_failed_copied") ui.notice = L("share_failed_copied");
-  else ui.notice = L("share_failed");
+  if (r === "shared") ui.notices.clear();
+  else if (r === "copied") say(L("copied"));
+  else if (r === "share_failed_copied") say(L("share_failed_copied"), "error");
+  else say(L("share_failed"), "error");
   render();
 }
 
@@ -758,10 +773,10 @@ async function downloadBillPdf(s: Session, bill: Bill): Promise<void> {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    ui.notice = L("pdf_ready");
+    say(L("pdf_ready"));
     render();
   } catch (err) {
-    ui.notice = err instanceof Error ? err.message : "PDF failed";
+    say(err instanceof Error ? err.message : "PDF failed", "error");
     render();
   }
 }
@@ -796,10 +811,10 @@ function saveSetup(form: HTMLFormElement): void {
   const d = ui.setupDraft;
   const taxStatus = d.taxStatus;
   const shopName = d.shopName.trim();
-  if (shopName === "") { ui.notice = L("need_shop"); render(); return; }
+  if (shopName === "") { say(L("need_shop"), "error"); render(); return; }
   if (taxStatus === "regular" && d.gstin.trim() === "") {
     ui.setupOptionalOpen = true;
-    ui.notice = L("need_gstin");
+    say(L("need_gstin"), "error");
     render();
     return;
   }
@@ -809,8 +824,8 @@ function saveSetup(form: HTMLFormElement): void {
     if (r.name.trim() === "") continue;
     const price = r.price.trim() === "" ? null : parseRupeesToPaise(r.price);
     const tax = parseTaxPercent(r.tax);
-    if (r.price.trim() !== "" && price === null) { ui.notice = `${r.name}: ${L("price")}`; render(); return; }
-    if (tax === undefined) { ui.notice = `${r.name}: ${L("tax_rate")}`; render(); return; }
+    if (r.price.trim() !== "" && price === null) { say(`${r.name}: ${L("price")}`, "error"); render(); return; }
+    if (tax === undefined) { say(`${r.name}: ${L("tax_rate")}`, "error"); render(); return; }
     items.push({ name: r.name.trim(), aliases: [], unit: r.unit, taxRatePercent: tax, defaultPaise: price, hsn: r.hsn.trim() || null });
   }
   // Items enter the table only from the rows the shopkeeper sees and saves here (L5). Starter defaults are never saved silently.
@@ -830,7 +845,7 @@ function saveSetup(form: HTMLFormElement): void {
     ? { ...saved.session, shop, items: finalItems }
     : startSession(shop, finalItems, ui.lang);
   saved = { session, profile };
-  ui.notice = L("saved_ok");
+  say(L("saved_ok"));
   ui.view = { name: "home" };
   persist();
   render();
@@ -865,8 +880,29 @@ function header(title: string, back: boolean): string {
   </header>`;
 }
 
+/** K17 §3.2: one notice region for the page. Info lines fade; errors stay until dismissed. */
+function say(text: string, type: NoticeType = "info"): void {
+  const id = ui.notices.push(text, type, Date.now());
+  if (type !== "info") return;
+  setTimeout(() => {
+    if (!ui.notices.dismiss(id)) return;
+    paintNotices();
+    renderBar();
+  }, INFO_FADE_MS);
+}
+
+function paintNotices(): void {
+  const el = document.getElementById("notices");
+  if (el) el.innerHTML = noticeItemsHtml();
+}
+
+function noticeItemsHtml(): string {
+  return ui.notices.list().map((n) => `<p class="notice ${n.type}" role="${n.type === "error" ? "alert" : "status"}">${esc(n.text)}${n.type === "error"
+    ? ` <button class="link-btn" data-act="notice-dismiss" data-id="${n.id}">${esc(L("bar_close"))}</button>` : ""}</p>`).join("");
+}
+
 function notice(): string {
-  return ui.notice ? `<p class="notice" role="status">${esc(ui.notice)}</p>` : "";
+  return `<div class="notices" id="notices" aria-live="polite">${noticeItemsHtml()}</div>`;
 }
 
 // The global agent bar (agentBar.ts). It sits outside #app, which render() rewrites, so it never loses focus or navigates.
@@ -892,7 +928,8 @@ function barStatus(): string {
   if (ui.aiThinking) return "Thinking…";
   if (ui.speaking || ui.ttsState === "loading") return L("speaking");
   if (s.pending) return L("readback_title");
-  if (ui.notice) return ui.notice;
+  const top = ui.notices.latest();
+  if (top) return top.text;
   return ""; // ready: silent. The placeholder already says "Boliye ya likhiye".
 }
 
@@ -907,7 +944,9 @@ function barPanelHtml(s: Session | null): { html: string; show: boolean } {
   if (!ui.barOpen && !showPending) return { html: "", show: false };
   const recent = ui.lines.slice(-HISTORY_LINES);
   const lines = recent.map((l) => `<div class="agent-line ${l.who}"><p>${esc(l.text)}</p></div>`).join("");
-  const empty = recent.length === 0 ? `<p class="agent-empty">${esc(L("bar_ready"))}</p>` : "";
+  const empty = recent.length === 0
+    ? `<div class="empty-state"><p class="agent-empty">${esc(L("bar_ready"))}</p><button class="btn-primary" data-act="mic">${esc(L("mic"))}</button></div>`
+    : "";
   return {
     show: true,
     html: `<div class="agent-panel-head">
@@ -1063,6 +1102,13 @@ function promptChips(): string {
 function pendingCard(s: Session): string {
   const p = s.pending;
   if (!p) return "";
+  if (pendingExpired(p, Date.now())) {
+    // K17 §4.2: the card stays, says why, and offers to hear it again.
+    return `<div class="action-card enter" role="status">
+      <p class="action-prompt">${esc(L("samay_khatam"))}</p>
+      <div class="pair"><button class="btn-confirm yes" data-act="retry">${esc(L("dobara_bolein"))}</button></div>
+    </div>`;
+  }
   if (p.kind === "confirm") {
     const w = p.write;
     const xray = w.kind === "sale"
@@ -1236,14 +1282,13 @@ function talkView(s: Session): string {
   return `<section class="panel-stack">${voiceAgentStage(s)}</section>`;
 }
 
+/** K17 §2.4: the khata list after the filter chip and the search. Sorted by balance due. */
+function khataList(s: Session): { customer: Customer; balance: number }[] {
+  return khataFilter(s.customers, (id) => balance(s.ledger, id), ui.chip, ui.query, dayKeyOf(nowCtx()));
+}
+
 function khataRows(s: Session): string {
-  const q = ui.query.trim().toLowerCase();
-  const list = s.customers
-    .filter((c) => q === "" || c.name.toLowerCase().includes(q))
-    .map((c) => ({ c, b: balance(s.ledger, c.id) }))
-    .sort((a, b) => b.b - a.b || a.c.name.localeCompare(b.c.name));
-  if (list.length === 0) return `<li class="empty-note">—</li>`;
-  return list.map(({ c, b }) =>
+  return khataList(s).map(({ customer: c, balance: b }) =>
     `<li><button class="ledger-row" data-act="customer" data-id="${esc(c.id)}"><span class="row-name">${esc(c.name)}</span><span class="badge ${b > 0 ? "due" : b < 0 ? "adv" : "zero"}">${esc(balanceText(b))}</span>${b > 0 ? `<small class="row-sub">${esc(lastPaidText(s, c.id))}</small>` : ""}</button></li>`).join("");
 }
 
@@ -1266,7 +1311,24 @@ function dupHtml(s: Session): string {
     </div>`;
 }
 
+/** The list, or one sentence and one button when it is empty (K17 §3.4). Also redrawn on each search keystroke. */
+function khataBodyHtml(s: Session): string {
+  if (khataList(s).length === 0) {
+    return emptyState(ui.query.trim() ? L("empty_search") : L("empty_khata"),
+      `<button class="btn-primary" data-act="toggle-new">${esc(L("new_customer"))}</button>`);
+  }
+  return `<ul class="ledger-list" id="rows">${khataRows(s)}</ul>`;
+}
+
+const CHIP_LABEL: Record<KhataChip, LabelKey> = { all: "chip_all", due: "chip_due", adv: "chip_adv", today: "chip_today" };
+
+function emptyState(text: string, action: string): string {
+  return `<div class="empty-state"><p>${esc(text)}</p>${action}</div>`;
+}
+
 function khataView(s: Session): string {
+  const chips = (Object.keys(CHIP_LABEL) as KhataChip[]).map((k) =>
+    `<button class="chip-btn" data-act="khata-chip" data-chip="${k}" aria-pressed="${ui.chip === k}">${esc(L(CHIP_LABEL[k]))}</button>`).join("");
   return `<section class="panel-stack enter">
     ${notice()}
     ${dupHtml(s)}
@@ -1275,12 +1337,13 @@ function khataView(s: Session): string {
       <input id="search" type="search" placeholder="${esc(L("search"))}" value="${esc(ui.query)}" autocomplete="off">
       <button class="btn-primary" data-act="toggle-new" aria-expanded="${ui.newOpen}">${esc(L("new_customer"))}</button>
     </div>
+    <div class="chip-row" role="group">${chips}</div>
     ${ui.newOpen ? `<form class="inline-form panel" data-form="newcust">
       <label class="sr" for="newname">${esc(L("new_customer_name"))}</label>
       <input id="newname" name="name" autocomplete="off" placeholder="${esc(L("new_customer_name"))}" required>
       <button class="btn-primary" type="submit">${esc(L("save"))}</button>
     </form>` : ""}
-    <div class="panel"><ul class="ledger-list" id="rows">${khataRows(s)}</ul></div>
+    <div class="panel" id="khata-body">${khataBodyHtml(s)}</div>
   </section>`;
 }
 
@@ -1312,8 +1375,85 @@ function customerView(s: Session, id: string): string {
         <span class="consent-pill">${c.phoneLast4 ? `Consent ···${esc(c.phoneLast4)}` : "No number stored (L7)"}</span>
       </div>` : ""}
     </div>
+    ${customerEditHtml(s, c)}
     <div class="panel"><h2>${esc(L("entries"))}</h2>${entries}</div>
   </section>`;
+}
+
+/** K17 §2.1 and §2.3: rename (keeps the id, adds the old name as an alias) and the phone with its consent tick. */
+function customerEditHtml(s: Session, c: Customer): string {
+  const phone = saved.phones?.[c.id];
+  const renameBlock = ui.renameOpen
+    ? `<form class="inline-form" data-form="rename" data-id="${esc(c.id)}">
+        <label class="sr" for="cust-name">${esc(L("new_customer_name"))}</label>
+        <input id="cust-name" name="name" value="${esc(c.name)}" autocomplete="off" required>
+        <button class="btn-primary" type="submit">${esc(L("save"))}</button>
+      </form>`
+    : `<button class="btn-secondary" data-act="rename-open">${esc(L("rename_btn"))}</button>`;
+  const phoneRow = phone
+    ? `<p class="phone-row"><span>${esc(L("phone_label"))} ···${esc(phone.phone.slice(-4))}</span>
+        <button class="link-btn" data-act="phone-remove" data-id="${esc(c.id)}">${esc(L("phone_remove"))}</button></p>`
+    : `<p class="empty-note">${esc(L("phone_none"))}</p>`;
+  const phoneForm = `<form class="inline-form" data-form="phone" data-id="${esc(c.id)}">
+      <label class="sr" for="cust-phone">${esc(L("phone_label"))}</label>
+      <input id="cust-phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="${esc(L("phone_label"))}" required>
+      <label class="check-row"><input type="checkbox" name="consent" required> <span>${esc(L("phone_consent"))}</span></label>
+      <button class="btn-primary" type="submit">${esc(L("save"))}</button>
+    </form>`;
+  return `<div class="panel panel-stack">${renameBlock}${phoneRow}${phoneForm}</div>`;
+}
+
+function localActor(): Actor {
+  return { memberId: "owner", shopId: saved.session?.shop.id ?? "", role: "owner" };
+}
+
+function renameCustomer(customerId: string, raw: string): void {
+  const s = saved.session;
+  const c = s?.customers.find((x) => x.id === customerId);
+  if (!s || !c) return;
+  const out = renameOutcome(c, raw);
+  if (out.kind === "empty") { say(L("need_name"), "error"); render(); return; }
+  ui.renameOpen = false;
+  if (out.kind === "same") { render(); return; }
+  saved = { ...saved, session: { ...s, customers: s.customers.map((x) => (x.id === c.id ? out.customer : x)) } };
+  persist();
+  say(L("rename_done"));
+  render();
+}
+
+function savePhoneFor(customerId: string, raw: string, consent: boolean): void {
+  const s = saved.session;
+  const c = s?.customers.find((x) => x.id === customerId);
+  if (!s || !c) return;
+  const out = savePhoneOutcome(localActor(), c, raw, consent, nowCtx().now);
+  if (out.kind === "blocked") {
+    say(L(out.reason === "bad_phone" ? "phone_bad" : "phone_need_consent"), "error");
+    render();
+    return;
+  }
+  saved = {
+    ...saved,
+    phones: { ...(saved.phones ?? {}), [c.id]: { phone: out.phone, consent: out.consent } },
+    session: { ...s, customers: s.customers.map((x) => (x.id === c.id ? { ...x, phoneLast4: out.phoneLast4 } : x)) },
+  };
+  persist();
+  say(L("phone_saved"));
+  render();
+}
+
+function removePhone(customerId: string): void {
+  const s = saved.session;
+  if (!s) return;
+  const phones = { ...(saved.phones ?? {}) };
+  delete phones[customerId];
+  saved = {
+    ...saved,
+    phones,
+    session: { ...s, customers: s.customers.map((x) => (x.id === customerId ? { ...x, phoneLast4: null } : x)) },
+  };
+  persist();
+  say(L("phone_none"));
+  render();
 }
 
 function entryRow(e: StoredEntry, reversed: Set<string>, billByEntry: Map<string, Bill>, s: Session, c: { id: string; name: string }, bal?: number): string {
@@ -1349,7 +1489,7 @@ function entryRow(e: StoredEntry, reversed: Set<string>, billByEntry: Map<string
 }
 
 function billsView(s: Session): string {
-  if (s.ledger.bills.length === 0) return `<section class="panel"><p class="empty-note">${esc(L("no_bills"))}</p></section>`;
+  if (s.ledger.bills.length === 0) return `<section class="panel">${emptyState(L("empty_bills"), saleButton())}</section>`;
   const rows = s.ledger.bills.slice().reverse().map((b) => {
     const cust = s.customers.find((c) => c.id === b.customerId)?.name ?? "Cash";
     return `<li><button class="ledger-row" data-act="bill" data-id="${esc(b.id)}">
@@ -1402,6 +1542,8 @@ function billView(s: Session, id: string): string {
       totalPaise: doc.totals.totalPaise, upiLink: doc.upiLink,
     }, currentLang()))
     : null;
+  const actionGroups = billActionGroups({ issued: bill.status === "issued", hasPhone: waLink !== null, hasUpi: doc.upiLink !== null && doc.upiLink !== "" });
+  const hasGroup = (g: string) => actionGroups.some((x) => x.group === g);
   const heading = doc.shop.regime === "regular" && doc.gst.ready ? "TAX INVOICE" : "BILL / RECEIPT";
   const taxRows = doc.totals.taxPaise > 0
     ? `<div class="receipt-sub"><span>CGST + SGST</span><span>${esc(money(doc.totals.cgstPaise))} + ${esc(money(doc.totals.sgstPaise))}</span></div>`
@@ -1436,16 +1578,24 @@ function billView(s: Session, id: string): string {
       <p class="receipt-words">${esc(doc.totalWords)}</p>
       ${qrBlock}
     </article>
-    <div class="pair">
-      <button class="btn-primary big" data-act="bill-pdf" data-id="${esc(bill.id)}">${esc(L("download_pdf"))}</button>
-      <button class="btn-secondary big" data-act="share" data-id="${esc(bill.id)}">${esc(L("share"))}</button>
-      ${waLink ? `<a class="btn-secondary big" href="${esc(waLink)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
-    </div>
+    ${hasGroup("share") ? `<div class="action-group" data-group="share">
+      <span class="group-label">${esc(L("group_share"))}</span>
+      <div class="pair">
+        <button class="btn-primary big" data-act="bill-pdf" data-id="${esc(bill.id)}">${esc(L("download_pdf"))}</button>
+        <button class="btn-secondary big" data-act="share" data-id="${esc(bill.id)}">${esc(L("share"))}</button>
+        <button class="btn-secondary big" data-act="copy-bill" data-id="${esc(bill.id)}">${esc(L("copy_bill"))}</button>
+        ${waLink ? `<a class="btn-secondary big" href="${esc(waLink)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
+      </div>
+    </div>` : ""}
+    ${hasGroup("pay") && doc.upiLink ? `<div class="action-group" data-group="pay">
+      <span class="group-label">${esc(L("group_pay"))}</span>
+      <div class="pair"><a class="btn-secondary big" href="${esc(doc.upiLink)}">${esc(L("pay_upi"))}</a></div>
+    </div>` : ""}
     <details class="panel receipt-raw">
       <summary>${esc(L("raw_receipt"))}</summary>
       <pre class="billtext">${esc(text)}</pre>
     </details>
-    ${bill.status === "issued" && cancelForm === "" ? `<button class="btn-danger-outline" data-act="cancel-ask" data-id="${esc(bill.id)}">${esc(L("cancel_bill"))}</button>` : ""}
+    ${hasGroup("cancel") && cancelForm === "" ? `<div class="action-group" data-group="cancel"><button class="btn-danger-outline" data-act="cancel-ask" data-id="${esc(bill.id)}">${esc(L("cancel_bill"))}</button></div>` : ""}
     ${cancelForm}
   </section>`;
 }
@@ -1482,12 +1632,16 @@ function ledgerAuditHtml(s: Session): string {
   </details>`;
 }
 
+function saleButton(): string {
+  return `<button class="btn-primary" data-act="go" data-to="talk">${esc(L("sale_btn"))}</button>`;
+}
+
 function todayView(s: Session): string {
   const day = dayKeyOf(nowCtx());
   const sum = daySummary(s.ledger, day);
   const bills = s.ledger.bills.filter((b) => b.createdAt.slice(0, 10) === day);
   const rows = bills.length === 0
-    ? `<p class="empty-note">${esc(L("no_bills"))}</p>`
+    ? emptyState(L("empty_today"), saleButton())
     : `<ul class="ledger-list">${bills.map((b) => `<li><button class="ledger-row" data-act="bill" data-id="${esc(b.id)}"><span class="row-name">${esc(b.number)}</span><span class="badge ${b.status === "cancelled" ? "zero" : ""}">${esc(money(b.totalPaise))}${b.status === "cancelled" ? ` · ${esc(L("cancelled"))}` : ""}</span></button></li>`).join("")}</ul>`;
   const kv = (k: LabelKey, v: number) => `<div class="kv"><span>${esc(L(k))}</span><strong>${esc(money(v))}</strong></div>`;
   return `<section class="panel-stack enter">
@@ -1727,7 +1881,7 @@ function render(): void {
 function goto(view: View): void {
   if (view.name === "talk") ui.barOpen = true;
   if (view.name === "home") ui.barOpen = false;
-  ui.notice = null;
+  ui.notices.clear();
   ui.confirm = null;
   ui.newOpen = false;
   if (view.name === "setup") {
@@ -1786,6 +1940,31 @@ document.addEventListener("click", (e) => {
     case "yes": runText("haan"); break;
     case "no": runText("nahi"); break;
     case "quick": runText(el.dataset.text ?? ""); break;
+    case "retry": {
+      // K17 §4.2: drop the expired question and let the shopkeeper say it again.
+      if (saved.session) { saved = { ...saved, session: { ...saved.session, pending: null } }; persist(); }
+      render();
+      focusBar();
+      break;
+    }
+    case "notice-dismiss": {
+      ui.notices.dismiss(Number(el.dataset.id));
+      el.closest(".notice")?.remove();
+      break;
+    }
+    case "khata-chip": ui.chip = (el.dataset.chip ?? "all") as KhataChip; render(); break;
+    case "rename-open": ui.renameOpen = true; render(); break;
+    case "phone-remove": removePhone(id); break;
+    case "copy-bill": {
+      // K17 §6.1: copy the plain bill text; a refused clipboard says so.
+      const s = saved.session;
+      const b = s?.ledger.bills.find((x) => x.id === id);
+      if (!s || !b || !saved.profile) break;
+      const copying = navigator.clipboard?.writeText(billText(s, saved.profile, b));
+      if (!copying) { say(L("copy_failed"), "error"); render(); break; }
+      copying.then(() => { say(L("copied")); render(); }, () => { say(L("copy_failed"), "error"); render(); });
+      break;
+    }
     case "customer": goto({ name: "customer", id }); break;
     case "bill": goto({ name: "bill", id }); break;
     case "prefill": ui.draft = el.dataset.text ?? ""; writeDraft(ui.draft); goto({ name: "talk" }); break;
@@ -1817,7 +1996,7 @@ document.addEventListener("click", (e) => {
         : null;
       const msg = buildMessage("reminder", { shopName: saved.profile.name, customerName: c.name, balancePaise: due, upiLink }, currentLang());
       void navigator.clipboard?.writeText(msg).catch(() => {});
-      ui.notice = L("wa_copied");
+      say(L("wa_copied"));
       render();
       window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
       break;
@@ -1873,7 +2052,7 @@ document.addEventListener("click", (e) => {
         added++;
       }
       ui.importPreview = null;
-      ui.notice = L("import_added").replace("{n}", String(added));
+      say(L("import_added").replace("{n}", String(added)));
       render();
       break;
     }
@@ -1893,7 +2072,7 @@ document.addEventListener("click", (e) => {
     }
     case "onb-demo-shop": {
       ui.setupDraft.shopName = "Sharma Kirana Store";
-      ui.notice = null;
+      ui.notices.clear();
       render();
       break;
     }
@@ -1930,7 +2109,7 @@ document.addEventListener("click", (e) => {
       persist();
       ui.setupDraft = draftFromSaved();
       ui.setupRows = items.map(itemToRow);
-      ui.notice = "GST Demo Mode active (CGST+SGST on atta/chawal/sabun; doodh remains tax-not-set).";
+      say("GST Demo Mode active (CGST+SGST on atta/chawal/sabun; doodh remains tax-not-set).");
       render();
       break;
     }
@@ -1938,11 +2117,11 @@ document.addEventListener("click", (e) => {
       const form = el.closest("form");
       if (form) readSetupForm(form as HTMLFormElement);
       if (ui.onbStep === 1 && ui.setupDraft.shopName.trim() === "") {
-        ui.notice = L("need_shop");
+        say(L("need_shop"), "error");
         render();
         break;
       }
-      ui.notice = null;
+      ui.notices.clear();
       ui.onbStep = ui.onbStep === 1 ? 2 : 3;
       render();
       break;
@@ -1950,7 +2129,7 @@ document.addEventListener("click", (e) => {
     case "onb-back": {
       const form = el.closest("form");
       if (form) readSetupForm(form as HTMLFormElement);
-      ui.notice = null;
+      ui.notices.clear();
       ui.onbStep = ui.onbStep === 3 ? 2 : 1;
       render();
       break;
@@ -2004,7 +2183,7 @@ document.addEventListener("change", (e) => {
     const file = (t as HTMLInputElement).files![0];
     void file.text().then((raw) => {
       ui.importPreview = { ...parseImportFile(raw, ui.setupDraft.taxStatus), fileName: file.name, confirmTax: false };
-      ui.notice = null;
+      ui.notices.clear();
       render();
     });
   }
@@ -2015,8 +2194,8 @@ document.addEventListener("keydown", (e) => {
   if (t.id === "onb-shop" && e.key === "Enter") {
     e.preventDefault();
     ui.setupDraft.shopName = (t as HTMLInputElement).value;
-    if (ui.setupDraft.shopName.trim() === "") { ui.notice = L("need_shop"); render(); return; }
-    ui.notice = null;
+    if (ui.setupDraft.shopName.trim() === "") { say(L("need_shop"), "error"); render(); return; }
+    ui.notices.clear();
     ui.onbStep = 2;
     render();
     return;
@@ -2075,6 +2254,8 @@ document.addEventListener("submit", (e) => {
   if (kind === "type") runText(String(new FormData(form).get("text") ?? ""));
   else if (kind === "newcust") addCustomer(String(new FormData(form).get("name") ?? ""));
   else if (kind === "setup") saveSetup(form);
+  else if (kind === "rename") renameCustomer(form.dataset.id ?? "", String(new FormData(form).get("name") ?? ""));
+  else if (kind === "phone") savePhoneFor(form.dataset.id ?? "", String(new FormData(form).get("phone") ?? ""), new FormData(form).get("consent") === "on");
   else if (kind === "cancel") cancelSavedBill(form.dataset.id ?? "", String(new FormData(form).get("reason") ?? ""));
 });
 
@@ -2094,8 +2275,8 @@ document.addEventListener("input", (e) => {
     wispr.handleInput({ value: val, inputType: (e as InputEvent).inputType ?? "", data: (e as InputEvent).data ?? null });
   } else if (t.id === "search") {
     ui.query = (t as HTMLInputElement).value;
-    const rows = document.getElementById("rows");
-    if (rows && saved.session) rows.innerHTML = khataRows(saved.session);
+    const body = document.getElementById("khata-body");
+    if (body && saved.session) body.innerHTML = khataBodyHtml(saved.session);
   }
 });
 
