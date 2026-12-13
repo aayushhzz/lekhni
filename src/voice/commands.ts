@@ -546,8 +546,9 @@ export const VOICE_COMMANDS: readonly VoiceCommand[] = [
 /** data-act values in src/ui/app.ts with no voice command, and why. Every entry needs a non-empty reason. */
 export const NON_VOICE_ACTIONS: Readonly<Record<string, string>> = {
   "type-toggle": "keyboard toggle on the Voice Stage; opening the text box is a tap, and typing stays a tap-only path",
+  "briefing-speak": "Sunao button on the briefing; the spoken \"sunao\" goes through the briefing intent (intelligence.ts), not this registry",
   "backup": "backup reminder link; a tap-only prompt",
-  "bar-toggle": "agent bar history toggle; visual panel control",
+  "bar-toggle": "floating Lekhni circle that opens the agent sheet; a tap target, voice opens the sheet with the mic",
   "dup-new": "duplicate-customer prompt; creating a new customer needs typed confirmation",
   "import-cancel": "import flow; file-based, no voice path in MVP",
   "import-go": "import flow; file-based, no voice path in MVP",
