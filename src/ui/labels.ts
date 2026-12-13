@@ -132,6 +132,7 @@ export const LABELS = {
   orb_error_recover: { hi: "समझ नहीं आया। दोबारा बोलें, या लिखें।", hinglish: "Samajh nahi aaya. Dobara bolein, ya likhein.", en: "Didn't catch that. Say it again, or type it." },
   type_toggle: { hi: "लिखें", hinglish: "Likhein", en: "Type" },
   voice_settings: { hi: "आवाज़ की सेटिंग", hinglish: "Awaaz ki setting", en: "Voice settings" },
+  continuous_mode: { hi: "लगातार सुनें", hinglish: "Lagatar suniye", en: "Keep listening" },
   auto_send: { hi: "ऑटो-सेंड", hinglish: "Auto-send", en: "Auto-send" },
   you_said: { hi: "आपने कहा", hinglish: "YOU", en: "YOU" },
   download_pdf: { hi: "PDF डाउनलोड करें", hinglish: "PDF download karein", en: "Download PDF" },

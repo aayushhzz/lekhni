@@ -49,6 +49,7 @@ import { buildDemoSaved } from "./demoData";
 import { label, type LabelKey } from "./labels";
 import { hapticTick } from "./feedback";
 import { activeBrowseTab, BROWSE_TABS, MAX_GHOST_CHIPS, orbPhase, type BrowseTab } from "./stage";
+import { createVoiceSession, transitionSession, type VoiceSessionEvent, type VoiceSessionState } from "../voice/session";
 import { qrSvg } from "../billing/qr";
 import { isValidUpiId, upiPayLink } from "../billing/upi";
 import devanagariFontUrl from "../pdf/fonts/NotoSansDevanagari_400Regular.ttf?url";
@@ -100,11 +101,13 @@ interface Ui {
   wisprAutoSend: boolean;
   barOpen: boolean; // the agent bar's reply overlay (agentBar.ts)
   typeOpen: boolean; // K26: the [⌨] text box on the Voice Stage (Home); the bar stays hidden until it is opened
+  continuous: boolean; // K26 Setup: keep the mic open after a reply (K24 session setting)
 }
 
 const UNITS = ["kg", "g", "l", "ml", "pc", "dozen", "packet", "quintal"];
 const DRAFT_KEY = "lekhni.draft";
 const VOICE_KEY = "lekhni.voiceOut";
+const CONTINUOUS_KEY = "lekhni.continuous";
 const THEME_KEY = "lekhni.theme";
 const AI_CFG_KEY = "lekhni.aiConfig";
 const TTS_CFG_KEY = "lekhni.ttsConfig";
@@ -146,6 +149,15 @@ let saved: Saved = loadSaved(storage());
 function readDraft(): string {
   try { return storage()?.getItem(DRAFT_KEY) ?? ""; } catch { return ""; }
 }
+function readContinuous(): boolean {
+  try {
+    return storage()?.getItem(CONTINUOUS_KEY) !== "0";
+  } catch {
+    /* why: storage may be blocked; the default stays on for this visit */
+    return true;
+  }
+}
+
 function readVoiceOut(): boolean {
   try { return storage()?.getItem(VOICE_KEY) !== "0"; } catch { return true; }
 }
@@ -225,7 +237,30 @@ const ui: Ui = {
   wisprAutoSend: readWisprAutoSend(),
   barOpen: false,
   typeOpen: false,
+  continuous: readContinuous(),
 };
+
+// K24: the voice session machine. The page reports what happened; the machine decides the phase the orb shows.
+let voice: VoiceSessionState = createVoiceSession(ui.continuous);
+function voiceDispatch(e: VoiceSessionEvent): void {
+  const was = voice.phase;
+  voice = transitionSession(voice, e, Date.now());
+  if (voice.phase === "listening" && micRun === null) voice = { ...voice, phase: "off" };
+  if (e.type === "tts_end" && was === "speaking" && !voice.continuous && micRun) endMic("idle");
+}
+/** The page's own return to listening after a reply that was silent or not spoken. */
+function voiceBackToListening(): void {
+  if (voice.phase === "understanding" || voice.phase === "asking" || voice.phase === "acting") {
+    voice = { ...voice, phase: micRun ? "listening" : "off" };
+  }
+}
+/** Stops speech and tells the machine the reply ended. Used by the orb tap, the stop pill and the voice toggle. */
+function stopSpeech(): void {
+  ttsEngine.stop();
+  ui.speaking = false;
+  ui.ttsState = "idle";
+  voiceDispatch({ type: "tts_end" });
+}
 
 const ttsEngine = new NeuralTtsEngine(ui.ttsConfig);
 const wispr = new WisprDetector({
@@ -376,6 +411,8 @@ function speakReply(text: string): void {
     onState: (state) => {
       ui.ttsState = state;
       ui.speaking = state === "speaking";
+      if (state === "idle") voiceDispatch({ type: "tts_end" });
+      else voiceDispatch({ type: "tts_start" });
       syncOrbDom();
     },
   });
@@ -601,10 +638,11 @@ const localVoice = new VoiceInput({
 async function listen(): Promise<void> {
   const s = saved.session;
   if (!s) return;
+  // K26 §1: tapping the orb while a reply plays stops the reply; the next tap starts listening.
   if (ui.speaking || ui.ttsState === "loading") {
-    ttsEngine.stop();
-    ui.speaking = false;
-    ui.ttsState = "idle";
+    stopSpeech();
+    render();
+    return;
   }
   if (micRun) { endMic("user"); return; }
   if (micStarting) return;
@@ -615,6 +653,7 @@ async function listen(): Promise<void> {
     return;
   }
   micStarting = true;
+  voiceDispatch({ type: "start" });
   playTone(520, 75);
   ui.listening = true;
   say(voiceReply(s.lang, "model_loading"));
@@ -631,6 +670,7 @@ async function listen(): Promise<void> {
     // The model did not load. Typing still works; the notice says so.
     micStarting = false;
     ui.listening = false;
+    voiceDispatch({ type: "error", message: "model" });
     say(voiceReply(s.lang, "type_instead"));
     render();
     document.getElementById("typebox")?.focus();
@@ -642,6 +682,7 @@ async function listen(): Promise<void> {
   } catch {
     micStarting = false;
     ui.listening = false;
+    voiceDispatch({ type: "error", message: "mic" });
     say(voiceReply(s.lang, "mic_denied"));
     render();
     document.getElementById("typebox")?.focus();
@@ -653,6 +694,7 @@ async function listen(): Promise<void> {
   run.timer = window.setInterval(() => micTick(run), 250);
   micRun = run;
   micStarting = false;
+  voiceDispatch({ type: "mic_ready" });
   say(voiceReply(s.lang, "listening"));
   render();
 }
@@ -675,6 +717,8 @@ function micTick(run: MicRun): void {
 function queueSegment(run: MicRun): boolean {
   const pcm = run.capture.take();
   if (pcm.length < STT_RATE / 4 || !hasSpeechEnergy(pcm)) return false; // under 0.25s or pure silence: nothing to send
+  voiceDispatch({ type: "speech_start" });
+  voiceDispatch({ type: "segment", text: "" });
   const blob = encodeWav(pcm); // in memory for this one call; dropped after transcription
   say(run.lang === "en" ? "Transcribing…" : run.lang === "hi" ? "समझ रहा हूँ…" : "Samajh raha hoon…");
   render();
@@ -685,6 +729,8 @@ function queueSegment(run: MicRun): boolean {
       hintTerms: s ? [...s.items.map((i) => i.name), ...s.customers.map((c) => c.name)] : [],
     });
     if (!out.ok) {
+      if (out.reason === "silence") voiceBackToListening();
+      else voiceDispatch({ type: "error", message: out.message });
       if (out.reason !== "silence") { say(out.message, "error"); render(); }
       else if (micRun === run) { say(voiceReply(run.lang, "listening")); render(); }
       else { ui.notices.clear(); render(); }
@@ -695,6 +741,7 @@ function queueSegment(run: MicRun): boolean {
     const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
     if (box) box.value = out.text; // the transcript appears in the composer as typed text
     runText(out.text);
+    voiceBackToListening();
   });
   return true;
 }
@@ -710,6 +757,7 @@ function endMic(reason: "user" | "idle"): void {
   }
   clearInterval(run.timer);
   micRun = null;
+  voiceDispatch({ type: "stop" });
   run.capture.close();
   ui.listening = false;
   if (!queued) say(voiceReply(run.lang, "mic_closed"));
@@ -907,7 +955,7 @@ function header(title: string, back: boolean): string {
     </div>
     <div class="topbar-controls">
       <div class="seg" role="group" aria-label="${esc(L("lang_label"))}">${switcher}</div>
-      <div class="ctrl-group">${voiceToggle}${themeBtn}</div>
+      <div class="ctrl-group">${voiceToggle}${themeBtn}${saved.session ? `<button class="icon-btn" data-act="go" data-to="setup" aria-label="${esc(L("btn_setup"))}">${ICO.gear}</button>` : ""}</div>
     </div>
   </header>`;
 }
@@ -1007,7 +1055,7 @@ function renderBar(): void {
     }
   }
   // K26 §1: on Home the bar is closed until [⌨] opens it. Voice and the stage carry the page otherwise.
-  root.hidden = ui.view.name === "home" && !ui.typeOpen;
+  root.hidden = !ui.typeOpen && ui.view.name !== "talk";
   root.classList.toggle("is-type-open", ui.typeOpen);
   document.querySelector<HTMLElement>(".type-toggle")?.setAttribute("aria-expanded", String(ui.typeOpen));
   alignBarToColumn();
@@ -1219,14 +1267,7 @@ function voiceAgentStage(s: Session): string {
   const lastAppIdx = ui.lines.map((l, i) => (l.who === "app" ? i : -1)).filter((i) => i >= 0).pop();
   const lastApp = lastAppIdx !== undefined ? ui.lines[lastAppIdx] : null;
   const lastYou = [...ui.lines].reverse().find((l) => l.who === "you") ?? null;
-  const latest = ui.notices.latest();
-  const phase = orbPhase({
-    listening: ui.listening,
-    speaking: ui.speaking,
-    ttsLoading: ui.ttsState === "loading",
-    aiThinking: ui.aiThinking,
-    errorText: latest?.type === "error" ? latest.text : "",
-  });
+  const phase = orbPhase(voice.phase);
   const waving = phase === "listening" || phase === "speaking" || phase === "understanding";
   const orbInner = waving
     ? `<span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`
@@ -1255,8 +1296,10 @@ function voiceAgentStage(s: Session): string {
     ${lastYou ? `<div class="you-strip"><span class="you-tag">${esc(L("you_said"))}</span><span class="you-text">${esc(lastYou.text)}</span></div>` : ""}
     ${pendingCard(s)}
     ${notice()}
-    ${quiet ? "" : promptChips()}
-    <button class="icon-btn type-toggle" data-act="type-toggle" aria-expanded="${ui.typeOpen}" aria-label="${esc(L("type_toggle"))}">⌨</button>
+    <div class="thumb-dock">
+      ${quiet ? "" : promptChips()}
+      <button class="icon-btn type-toggle" data-act="type-toggle" aria-expanded="${ui.typeOpen}" aria-label="${esc(L("type_toggle"))}">⌨</button>
+    </div>
   </div>`;
 }
 
@@ -1317,6 +1360,17 @@ function homeView(s: Session): string {
 
 /** K26 §1: the quiet browse strip under the topbar. Text tabs only, so it works without voice. */
 const TAB_LABEL: Record<BrowseTab, LabelKey> = { khata: "btn_khata", bills: "btn_bill", today: "btn_today" };
+/** K26 §2: browsed views keep voice one tap away (56px mini-orb and [⌨]). A waiting read-back shows as a bottom sheet. */
+function floatingDock(s: Session): string {
+  const phase = orbPhase(voice.phase);
+  const waving = phase === "listening" || phase === "speaking" || phase === "understanding";
+  const sheet = s.pending && !ui.typeOpen ? `<div class="pending-sheet">${pendingCard(s)}</div>` : "";
+  return `${sheet}<div class="mini-dock">
+    <button class="mini-orb orb-${phase}" data-act="mic" aria-label="${esc(L("mic"))}">${waving ? `<span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i></span>` : ICO.mic}</button>
+    <button class="icon-btn type-toggle" data-act="type-toggle" aria-expanded="${ui.typeOpen}" aria-label="${esc(L("type_toggle"))}">⌨</button>
+  </div>`;
+}
+
 function browseStrip(view: View["name"]): string {
   const active = activeBrowseTab(view);
   const tabs = BROWSE_TABS.map((t) => `<button class="browse-tab${active === t ? " is-active" : ""}" data-act="go" data-to="${t}"${active === t ? ` aria-current="page"` : ""}>${esc(L(TAB_LABEL[t]))}</button>`).join("");
@@ -1826,6 +1880,7 @@ function setupView(s: Session | null): string {
       <div class="voice-actions">
         <button type="button" class="mini-pill" data-act="toggle-voice" aria-pressed="${ui.voiceOut}">${ui.voiceOut ? ICO.volOn : ICO.volOff}<span>${esc(ui.voiceOut ? L("voice_on") : L("voice_off"))}</span></button>
         <button type="button" class="mini-pill" data-act="toggle-wispr" aria-pressed="${ui.wisprAutoSend}">${ICO.bolt}<span>${esc(L("auto_send"))}</span></button>
+        <button type="button" class="mini-pill" data-act="toggle-continuous" aria-pressed="${ui.continuous}">${esc(L("continuous_mode"))}</button>
         <button type="button" class="mini-pill" data-act="demo-script">${esc(L("demo_script"))}</button>
       </div>
     </section>
@@ -1926,6 +1981,7 @@ function render(): void {
       ${body}
       ${siteFooter()}
     </div>
+    ${s && cur.name !== "home" && cur.name !== "talk" ? floatingDock(s) : ""}
   </div>`;
   const transcript = document.getElementById("transcript");
   if (transcript) transcript.scrollTop = transcript.scrollHeight;
@@ -1968,16 +2024,19 @@ document.addEventListener("click", (e) => {
     case "type-toggle":
       if (ui.typeOpen) { ui.typeOpen = false; renderBar(); } else focusBar();
       break;
+    case "toggle-continuous": {
+      ui.continuous = !ui.continuous;
+      try { storage()?.setItem(CONTINUOUS_KEY, ui.continuous ? "1" : "0"); } catch { /* why: storage may be blocked; the setting holds for this visit */ }
+      voice = { ...voice, continuous: ui.continuous };
+      render();
+      break;
+    }
     case "bar-close": ui.barOpen = false; renderBar(); break;
     case "bar-toggle": ui.barOpen = !ui.barOpen; renderBar(); break;
     case "toggle-voice": {
       ui.voiceOut = !ui.voiceOut;
       try { storage()?.setItem(VOICE_KEY, ui.voiceOut ? "1" : "0"); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
-      if (!ui.voiceOut) {
-        ttsEngine.stop();
-        ui.speaking = false;
-        ui.ttsState = "idle";
-      }
+      if (!ui.voiceOut) stopSpeech();
       render();
       break;
     }
@@ -2203,9 +2262,7 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "stop-voice": {
-      ttsEngine.stop();
-      ui.speaking = false;
-      ui.ttsState = "idle";
+      stopSpeech();
       syncOrbDom();
       const stopBtn = document.getElementById("stop-voice-btn");
       if (stopBtn) stopBtn.hidden = true;
