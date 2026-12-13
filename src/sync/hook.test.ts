@@ -76,4 +76,18 @@ describe("sync hook", () => {
     await second.flush();
     expect(await store.getAll("outbox")).toHaveLength(1);
   });
+
+  it("back online sends at once, without waiting out the backoff window", async () => {
+    const server = new FakeServer();
+    const net = new FakeNetwork(server);
+    net.offline = true;
+    const { hook, last } = await setup(net);
+    hook.record([entry("e1", 100)]);
+    await hook.flush();
+    expect(last()).toEqual({ text: "Offline — 1 entries pending", tone: "warn" });
+    net.offline = false; // the clock is fixed in these tests, so only wake() can end the window
+    await hook.wake();
+    expect(server.entryCount).toBe(1);
+    expect(last()).toEqual({ text: "Sab save ho gaya", tone: "ok" });
+  });
 });

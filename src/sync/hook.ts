@@ -7,7 +7,7 @@ import { NetworkError, SyncEngine, type ServerRecord, type SyncState, type Trans
 import { OutboxWriter, ulid, type OutboxRow } from "./outbox";
 import { ownerStatus, type OwnerStatus } from "./status";
 
-/** No sync server is configured yet (K09 §6 is not built). Every call reports offline, so entries stay pending. */
+/** Used when no server is configured (no "lekhni.sync" in localStorage). Every call reports offline, so entries stay pending. */
 export const NO_SERVER: Transport = {
   async push(): Promise<{ acked: string[] }> {
     throw new NetworkError("no sync server configured");
@@ -21,6 +21,8 @@ export interface SyncHook {
   record(entries: StoredEntry[]): void;
   /** Resolves when every queued append and sync pass has finished. Used by tests. */
   flush(): Promise<void>;
+  /** Back online: skips the backoff window and sends the outbox now. Also run on the browser's "online" event. */
+  wake(): Promise<void>;
 }
 
 /** IndexedDB when the browser has it; otherwise an in-memory store, so the app keeps working (K09 §4). */
@@ -68,14 +70,14 @@ export async function startSyncHook(opts: {
     if (s.retryAt !== null) timer = setTimeout(() => void serial(runSync), Math.max(0, s.retryAt - now()));
   };
 
-  if (opts.listenOnline !== false && typeof window !== "undefined") {
-    window.addEventListener("online", () => void serial(runSync));
-  }
-
   // Start with whatever is already pending from an earlier visit.
   void serial(runSync);
 
-  return {
+  const hook: SyncHook = {
+    wake(): Promise<void> {
+      engine.wake();
+      return serial(runSync);
+    },
     record(entries: StoredEntry[]): void {
       const fresh = entries.filter((e) => !known.has(e.id));
       if (fresh.length === 0) return;
@@ -93,6 +95,11 @@ export async function startSyncHook(opts: {
     },
     flush: () => queue.then(() => undefined),
   };
+
+  if (opts.listenOnline !== false && typeof window !== "undefined") {
+    window.addEventListener("online", () => void hook.wake());
+  }
+  return hook;
 }
 
 async function deviceIdOf(store: Store, now: () => number): Promise<string> {

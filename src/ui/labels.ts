@@ -21,6 +21,8 @@ export const LABELS = {
   btn_bill: { hi: "बिल", hinglish: "Bill", en: "Bill" },
   btn_today: { hi: "आज का हिसाब", hinglish: "Aaj ka hisaab", en: "Today's summary" },
   btn_setup: { hi: "सेटअप", hinglish: "Setup", en: "Setup" },
+  backup_btn: { hi: "बैकअप फ़ाइल सेव करें", hinglish: "Backup file save karein", en: "Save backup file" },
+  storage_warn: { hi: "फ़ोन में सेव पक्का नहीं, बैकअप लें", hinglish: "Phone mein save pakka nahi, backup lein", en: "Phone storage not guaranteed, take a backup" },
   back: { hi: "वापस", hinglish: "Wapas", en: "Back" },
   haan: { hi: "हाँ", hinglish: "Haan", en: "Yes" },
   nahi: { hi: "नहीं", hinglish: "Nahi", en: "No" },

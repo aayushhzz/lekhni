@@ -29,6 +29,9 @@ import { hasSpeechEnergy, LocalStt, LocalWhisperProvider, browserLoader } from "
 import { micSupported, openMic, type MicCapture } from "../voice/mic";
 import { encodeWav, STT_RATE } from "../voice/wav";
 import { VoiceInput } from "../voice/service";
+import { openLocalStore, startSyncHook, type SyncHook } from "../sync/hook";
+import { httpTransport, type SyncConfig } from "../sync/httpTransport";
+import type { OwnerStatus } from "../sync/status";
 import { DailyCostCap } from "../voice/cap";
 import { voiceReply } from "../voice/replies";
 import { buildDemoSaved } from "./demoData";
@@ -214,6 +217,62 @@ let suggestSeq = 0;
 applyTheme(ui.theme);
 
 function persist(): void { saveState(storage(), saved); }
+
+// ---------- sync (K09) ----------
+const SYNC_KEY = "lekhni.sync";
+let syncHook: SyncHook | null = null;
+let syncStatus: OwnerStatus | null = null;
+let storageKept = true;
+const TONE: Record<OwnerStatus["tone"], string> = { ok: "zero", warn: "due", error: "due" };
+
+/** shortcut: server address and token are set by hand in localStorage ("lekhni.sync" = {"url","token"}) until K10 pairs devices. */
+function readSyncConfig(): SyncConfig | null {
+  try {
+    const v = JSON.parse(storage()?.getItem(SYNC_KEY) ?? "null") as Partial<SyncConfig> | null;
+    return v && typeof v.url === "string" && typeof v.token === "string" ? { url: v.url, token: v.token } : null;
+  } catch { return null; }
+}
+
+function syncChipHtml(): string {
+  const chip = `<span class="badge ${syncStatus ? TONE[syncStatus.tone] : "zero"}" id="sync-chip" role="status">${esc(syncStatus?.text ?? "")}</span>`;
+  const warn = storageKept ? "" : ` <span class="badge due">${esc(L("storage_warn"))}</span>`;
+  return `<span class="sync-line">${chip}${warn}</span>`;
+}
+
+function paintSync(): void {
+  const el = document.getElementById("sync-chip");
+  if (!el || !syncStatus) return;
+  el.textContent = syncStatus.text;
+  el.className = `badge ${TONE[syncStatus.tone]}`;
+}
+
+async function bootSync(): Promise<void> {
+  const cfg = readSyncConfig();
+  syncHook = await startSyncHook({
+    store: await openLocalStore(),
+    transport: cfg ? httpTransport(cfg) : undefined,
+    onStatus: (s) => { syncStatus = s; paintSync(); },
+  });
+  syncHook.record(saved.session?.ledger.entries ?? []);
+  // K09 §4: ask the browser to keep this origin's storage. "false" means it may be evicted, so the owner is warned.
+  try {
+    const kept = await navigator.storage?.persist?.();
+    if (kept === false) { storageKept = false; render(); }
+  } catch { /* unsupported browser: no warning */ }
+}
+
+/** K09 §4: the whole saved state as a JSON file the owner keeps. */
+function downloadBackup(): void {
+  const body = JSON.stringify({ app: "lekhni", version: 1, exportedAt: nowCtx().now, data: saved }, null, 2);
+  const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `lekhni-backup-${dayKeyOf(nowCtx())}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function writeDraft(text: string): void {
   try { storage()?.setItem(DRAFT_KEY, text); } catch { /* ok */ }
 }
@@ -788,6 +847,7 @@ function header(title: string, back: boolean): string {
       <div class="title-wrap">
         <h1 class="${isHome ? "brand-word" : ""}">${esc(title)}</h1>
         ${saved.profile && isHome ? `<span class="shop-sub">${esc(saved.profile.name)}</span>` : ""}
+        ${saved.session ? syncChipHtml() : ""}
       </div>
     </div>
     <div class="topbar-controls">
@@ -1559,6 +1619,7 @@ function setupView(s: Session | null): string {
         </div>
       </details>
     </form>
+    <button class="link-btn" type="button" data-act="backup">${esc(L("backup_btn"))}</button>
   </section>`;
 }
 
@@ -1620,6 +1681,7 @@ function render(): void {
   const transcript = document.getElementById("transcript");
   if (transcript) transcript.scrollTop = transcript.scrollHeight;
   if (s && (cur.name === "home" || cur.name === "talk")) refreshSuggestions();
+  if (s) syncHook?.record(s.ledger.entries);
   renderBar();
 }
 
@@ -1693,6 +1755,7 @@ document.addEventListener("click", (e) => {
     case "rev-do": reverseMoneyEntry(id); break;
     case "rev-cancel": ui.confirm = null; render(); break;
     case "cancel-ask": ui.confirm = `cancel:${id}`; render(); break;
+    case "backup": downloadBackup(); break;
     case "share": {
       const s = saved.session; const b = s?.ledger.bills.find((x) => x.id === id);
       if (s && saved.profile && b) void shareBill(billText(s, saved.profile, b));
@@ -1988,6 +2051,7 @@ document.addEventListener("input", (e) => {
 });
 
 render();
+void bootSync();
 // On a desktop, dictation (Wispr Flow) types into whatever field has focus, so the bar takes focus on open.
 // Not on phones: a focused field there would open the keyboard.
 if (saved.session && window.matchMedia("(pointer: fine)").matches) focusBar();
