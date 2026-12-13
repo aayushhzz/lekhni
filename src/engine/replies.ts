@@ -67,6 +67,14 @@ const EN = {
   briefing_flag_tax_not_set: "{count} items sold with no tax rate set.",
   briefing_flag_bill_gap: "{count} bill numbers are missing this year.",
   briefing_flag_sync_backlog: "{count} entries have waited over 24 hours to sync.",
+  problem_overdue: "{name} owes {balance}; no payment for {days} days.",
+  problem_shortage_short: "Cash may fall short by {shortfall} on {due}: need {need}, have {have} (cash {cash}, promised {promised}).",
+  problem_cash_old: "The cash figure is from {asOf}, so it may be old.",
+  problem_shortage_unknown: "{need} is due by {due}. Enter the cash you have to check.",
+  problem_no_commitments: "Enter upcoming payments to check cash.",
+  problem_cover: "Collections that could close the gap: {list}.",
+  problem_more: "{count} more alerts.",
+  problem_action_draft: "Draft a reminder",
 };
 
 const HINGLISH: Record<keyof typeof EN, string> = {
@@ -134,6 +142,14 @@ const HINGLISH: Record<keyof typeof EN, string> = {
   briefing_flag_tax_not_set: "{count} saman bina tax rate ke bike.",
   briefing_flag_bill_gap: "Is saal {count} bill number chhoote hain.",
   briefing_flag_sync_backlog: "{count} entry 24 ghante se sync ka intezaar kar rahi hain.",
+  problem_overdue: "{name} par {balance} baaki hai; {days} din se koi payment nahi aaya.",
+  problem_shortage_short: "{due} ko cash kam ho sakta hai: kami {shortfall} (kharcha {need}, paas {have}: cash {cash}, vaade ki wasooli {promised}).",
+  problem_cash_old: "Cash ki raashi {asOf} ki hai, purani ho sakti hai.",
+  problem_shortage_unknown: "{due} tak {need} dene hain. Cash ki raashi batayein.",
+  problem_no_commitments: "Upcoming kharche daalein to cash check ho sakta hai.",
+  problem_cover: "Ye khate mil kar kami poori kar sakte hain: {list}.",
+  problem_more: "{count} aur alerts baaki.",
+  problem_action_draft: "Yaad dilane ka draft banao",
 };
 
 const HI: Record<keyof typeof EN, string> = {
@@ -201,6 +217,14 @@ const HI: Record<keyof typeof EN, string> = {
   briefing_flag_tax_not_set: "{count} सामान बिना टैक्स रेट के बिके।",
   briefing_flag_bill_gap: "इस साल {count} बिल नंबर छूटे हैं।",
   briefing_flag_sync_backlog: "{count} एंट्री 24 घंटे से सिंक का इंतज़ार कर रही हैं।",
+  problem_overdue: "{name} पर {balance} बाकी है; {days} दिन से कोई भुगतान नहीं आया।",
+  problem_shortage_short: "{due} तक cash कम पड़ सकता है: कमी {shortfall} (खर्च {need}, पास {have}: cash {cash}, वादे की वसूली {promised})।",
+  problem_cash_old: "Cash की रकम {asOf} की है, पुरानी हो सकती है।",
+  problem_shortage_unknown: "{due} तक {need} देने हैं। Cash की रकम बताएं।",
+  problem_no_commitments: "आगामी खर्च डालें, तो cash जांचा जा सकता है।",
+  problem_cover: "ये खाते मिलकर कमी पूरी कर सकते हैं: {list}।",
+  problem_more: "{count} और alerts बाकी।",
+  problem_action_draft: "याद दिलाने का ड्राफ्ट बनाएं",
 };
 
 export const REPLIES: Record<Lang, Record<keyof typeof EN, string>> = { hi: HI, hinglish: HINGLISH, en: EN };
