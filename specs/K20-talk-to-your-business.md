@@ -62,3 +62,11 @@ Answer { plan, valuePaise|rows, asOf: ISO date, lang, text, evidence: {entryIds|
 - Model guard tests (fake transport): invalid plan, extra field, plan with a number in it, timeout, and non-localhost host all end as `unsupported` or the deterministic answer.
 - Ambiguity test: two "Sharma" customers → a question, no value.
 - `npm run eval`: new scenarios in `evals/scenarios/ask/`; paste the `EVAL x/y` line.
+
+## 8. Implementation notes (as built)
+- Code: `src/ask/` (`range.ts`, `plan.ts` closed set, `route.ts` router, `execute.ts` executor, `ask.ts` entry point and model guard, `text.ts` replies, `testkit.ts` fixture). `addDays` is exported from `src/briefing/briefing.ts` and shared; K19 behaviour is unchanged.
+- Evidence is a list of `{entryId}` or `{billId}` rows (not `{entryIds|billIds}[]`). Payments are stored negative, so `payments_total` and `top_customers` by payments reconcile as the negated sum of their evidence.
+- A question with no period (sales, payments, top customers, item sales) asks "kis din ka?" and gives no figure. This includes "sabse zyada kaun deta hai" with no period, which therefore asks rather than answers.
+- Customer names are matched by `matchCustomers` (K05). A query with a name the khata does not have says no khata. A sales or payment question with a word that is neither a name nor an item asks, rather than answering the total.
+- The model is asked through the `intent` route. It sees only the question text, and only a plan that passes `validatePlan` is run.
+- Not wired into the screen in this step. The spec has no UI check; the ask UI is a follow-up.

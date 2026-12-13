@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test": "vitest run --exclude evals/parse.eval.test.ts --exclude evals/conversation.eval.test.ts",
-    "eval": "vitest run --silent=false evals/parse.eval.test.ts evals/conversation.eval.test.ts",
+    "test": "vitest run --exclude evals/parse.eval.test.ts --exclude evals/conversation.eval.test.ts --exclude evals/ask.eval.test.ts",
+    "eval": "vitest run --silent=false evals/parse.eval.test.ts evals/conversation.eval.test.ts evals/ask.eval.test.ts",
     "gate": "node scripts/gate.mjs",
     "dev": "vite",
     "build": "vite build",

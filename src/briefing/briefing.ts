@@ -47,7 +47,7 @@ const msOf = (ymd: string): number => {
   if (ms === null) throw new RangeError(`bad date ${ymd}`);
   return ms;
 };
-const addDays = (ymd: string, k: number): string => new Date(msOf(ymd) + k * DAY_MS).toISOString().slice(0, 10);
+export const addDays = (ymd: string, k: number): string => new Date(msOf(ymd) + k * DAY_MS).toISOString().slice(0, 10);
 const daysBetween = (from: string, to: string): number => Math.round((msOf(to) - msOf(from)) / DAY_MS);
 
 /** IST calendar day (YYYY-MM-DD) of an ISO timestamp or date (B2). */
