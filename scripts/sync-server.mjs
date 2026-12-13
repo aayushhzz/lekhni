@@ -1,4 +1,4 @@
-// K09 §6. Minimal sync server: accepts outbox batches, stores them per shop, serves the ledger entries for a new device.
+// K09 §6. Minimal sync server: accepts outbox batches, stores them per shop, serves the latest state of each record for a new device.
 // Usage: SYNC_TOKEN=<secret> node scripts/sync-server.mjs
 // Env: SYNC_TOKEN (required), SYNC_PORT (default 8787), SYNC_HOST (default 127.0.0.1),
 //      SYNC_DATA_FILE (default data/sync-rows.ndjson), SYNC_ORIGINS (comma list of browser origins allowed to call it).
@@ -9,7 +9,7 @@ import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const TABLES = new Set(["entries", "bills", "customers", "items"]);
+const TABLES = new Set(["entries", "bills", "customers", "items", "meta"]);
 const OPS = new Set(["upsert", "append"]);
 const MAX_BODY = 1024 * 1024;
 
@@ -58,16 +58,19 @@ export async function openRowStore(file) {
       }
       return batch.map((r) => r.id);
     },
-    /** Ledger entries, one per record id (first write wins). */
-    entries() {
-      const seen = new Set();
-      const out = [];
+    /**
+     * The latest state of every record. Entries are append-only, so the first write wins. Other records are upserts,
+     * so the row with the later createdAt wins (K09 §3, last-write-wins for mutable records).
+     */
+    records() {
+      const latest = new Map();
       for (const r of rows.values()) {
-        if (r.table !== "entries" || seen.has(r.recordId)) continue;
-        seen.add(r.recordId);
-        out.push({ table: "entries", recordId: r.recordId, payload: r.payload });
+        const key = r.table + "\u0000" + r.recordId;
+        const cur = latest.get(key);
+        if (!cur) latest.set(key, r);
+        else if (r.table !== "entries" && r.createdAt >= cur.createdAt) latest.set(key, r);
       }
-      return out;
+      return [...latest.values()].map((r) => ({ table: r.table, recordId: r.recordId, payload: r.payload }));
     },
   };
 }
@@ -133,7 +136,7 @@ export async function createSyncServer({ token, dataFile, allowedOrigins = [] })
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/sync/pull") {
-        send(res, 200, { records: store.entries() }, cors);
+        send(res, 200, { records: store.records() }, cors);
         return;
       }
       send(res, 404, { error: "not found" }, cors);

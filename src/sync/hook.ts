@@ -2,9 +2,10 @@
 // render: entries not yet in the outbox are appended once (same atomic step as the store write), then a sync runs.
 import type { StoredEntry } from "../ledger/types";
 import { openIdbStore } from "../store/indexeddb";
-import { MemoryStore, type Store } from "../store/store";
+import { MemoryStore, TABLES, type Op, type Store, type Table } from "../store/store";
 import { NetworkError, SyncEngine, type ServerRecord, type SyncState, type Transport } from "./engine";
-import { OutboxWriter, ulid, type OutboxRow } from "./outbox";
+import { OutboxWriter, ulid, type LocalChange, type OutboxRow } from "./outbox";
+import type { ReplicaRecord } from "./restore";
 import { ownerStatus, type OwnerStatus } from "./status";
 
 /** Used when no server is configured (no "lekhni.sync" in localStorage). Every call reports offline, so entries stay pending. */
@@ -23,6 +24,13 @@ export interface SyncHook {
   flush(): Promise<void>;
   /** Back online: skips the backoff window and sends the outbox now. Also run on the browser's "online" event. */
   wake(): Promise<void>;
+  /** K09 §2: queues an upsert for each shop record that differs from the copy this device last wrote (its replica). */
+  recordState(records: ReplicaRecord[]): void;
+  /**
+   * Pulls the server's latest records. Records this device has no copy of are added to its replica without an outbox row,
+   * so they are not sent back. Returns the records for the UI to merge. Offline or no server: [].
+   */
+  pull(): Promise<ServerRecord[]>;
 }
 
 /** IndexedDB when the browser has it; otherwise an in-memory store, so the app keeps working (K09 §4). */
@@ -92,6 +100,50 @@ export async function startSyncHook(opts: {
           return;
         }
         await runSync();
+      });
+    },
+    recordState(records: ReplicaRecord[]): void {
+      void serial(async () => {
+        try {
+          const changes: LocalChange[] = [];
+          for (const r of records) {
+            const cur = await store.get<unknown>(r.table, r.recordId);
+            if (JSON.stringify(cur) === JSON.stringify(r.payload)) continue;
+            changes.push({
+              table: r.table,
+              recordId: r.recordId,
+              op: "upsert",
+              payload: r.payload,
+              ops: [{ op: "put", table: r.table, key: r.recordId, value: r.payload }],
+            });
+          }
+          if (changes.length === 0) return;
+          await writer.write(changes, new Date(now()).toISOString());
+        } catch {
+          // Nothing was written for this batch (one step per change), so the next save will compare again.
+          return;
+        }
+        await runSync();
+      });
+    },
+    async pull(): Promise<ServerRecord[]> {
+      return serial(async () => {
+        let records: ServerRecord[];
+        try {
+          records = await (opts.transport ?? NO_SERVER).pull();
+        } catch {
+          return [];
+        }
+        const ops: Op[] = [];
+        for (const r of records) {
+          if (!(TABLES as readonly string[]).includes(r.table) || r.table === "outbox") continue;
+          const table = r.table as Table;
+          if (await store.get(table, r.recordId) !== undefined) continue;
+          ops.push({ op: "put", table, key: r.recordId, value: r.payload });
+          if (table === "entries") known.add(r.recordId);
+        }
+        if (ops.length > 0) await store.apply(ops);
+        return records;
       });
     },
     flush: () => queue.then(() => undefined),
