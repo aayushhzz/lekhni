@@ -866,3 +866,10 @@ body { padding-top: var(--agent-h, 0px); }
 .draft-amount { margin: 0; font-size: 14px; }
 .draft-text { margin: 0; padding: 10px; border-radius: 8px; background: var(--surface-alt); border: 1px solid var(--line); white-space: pre-wrap; font-family: inherit; font-size: 13px; }
 .draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* K29 §1: one calm pulse line under the Orb. One line, clipped with an ellipsis, 44px touch target. */
+.intel-pulse { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; contain: inline-size; min-height: 44px; margin: 12px 0 0; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.intel-pulse-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.intel-pulse.tone-act .intel-pulse-dot { background: var(--due); }
+.intel-pulse.tone-watch .intel-pulse-dot { background: var(--ink); }
+.intel-pulse-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

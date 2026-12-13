@@ -61,6 +61,7 @@ import { buildDemoSaved } from "./demoData";
 import { label, type LabelKey } from "./labels";
 import { hapticTick } from "./feedback";
 import { activeBrowseTab, BROWSE_TABS, MAX_GHOST_CHIPS, orbPhase, type BrowseTab } from "./stage";
+import { matchRemindPhrase, pulseFor, pulseHtml } from "./commandCenter";
 import { buildBriefing, renderBriefing } from "../briefing/briefing";
 import { briefingDue, markBriefingShown } from "../briefing/delivery";
 import { createVoiceSession, transitionSession, type VoiceSessionEvent, type VoiceSessionState } from "../voice/session";
@@ -587,6 +588,17 @@ function runText(text: string): void {
   if (!s) { ui.view = { name: "setup" }; say(L("setup_needed"), "error"); render(); return; }
   if (clean === "") return;
   wispr.cancel();
+
+  // K29 §1: "Remind <client>" opens the K21 draft on Home only. Nothing is sent; the owner taps Open WhatsApp.
+  const remindId = matchRemindPhrase(clean, s.customers);
+  if (remindId) {
+    const draft = prepareReminderDraft(saved, remindId, nowCtx().now);
+    if (!draft) { say("No overdue balance to remind for that client.", "info"); render(); return; }
+    goto({ name: "home" });
+    ui.activeDraft = draft;
+    render();
+    return;
+  }
 
   // The bar's command path (agentBar.ts). Only explicit navigation words change the page; money and query commands never do.
   const state = { session: s, view: ui.view.name };
@@ -1453,6 +1465,7 @@ function homeView(s: Session): string {
   return `${presetSwitcherHtml(bType)}
   <section class="workspace-grid">
     ${voiceAgentStage(s)}
+    ${snap ? pulseHtml(pulseFor(snap, snap.names, s.lang)) : ""}
     <div class="side-summary enter">
       <div class="kpi-strip">
         <div class="kpi-card featured">
@@ -2163,6 +2176,7 @@ document.addEventListener("click", (e) => {
   const id = el.dataset.id ?? "";
   switch (act) {
     case "go": goto({ name: el.dataset.to as View["name"] } as View); break;
+    case "pulse": runText(el.dataset.say ?? ""); break; // K29 §1: the pulse only routes its phrase; nothing is written here
     case "back": goto(ui.view.name === "bill" ? { name: "bills" } : ui.view.name === "customer" ? { name: "khata" } : { name: "home" }); break;
     case "lang": {
       const l = el.dataset.lang as Lang;
