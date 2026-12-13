@@ -1,0 +1,146 @@
+{
+  "label": "SIMULATED, not a real pilot",
+  "run": {
+    "startDay": "2026-11-30",
+    "days": 42,
+    "seed": 20261130,
+    "shops": 1,
+    "customers": 12,
+    "items": 4
+  },
+  "multiWordProbe": {
+    "item": "chana dal",
+    "attempted": 42,
+    "tally": {
+      "readbacks": 40,
+      "readbackAmountMatch": 40,
+      "readbackAmountMismatch": 0,
+      "saved": 40,
+      "cancelled": 0,
+      "clarify": 2,
+      "otherOutcome": {}
+    }
+  },
+  "sales": {
+    "attempted": 520,
+    "credit": 176,
+    "cash": 319,
+    "incompletePhrases": 25,
+    "savedCredit": 166,
+    "savedCash": 305,
+    "savedPaise": 10292800,
+    "tally": {
+      "readbacks": 471,
+      "readbackAmountMatch": 471,
+      "readbackAmountMismatch": 0,
+      "saved": 471,
+      "cancelled": 0,
+      "clarify": 25,
+      "otherOutcome": {
+        "expired": 24
+      }
+    }
+  },
+  "payments": {
+    "attempted": 35,
+    "saved": 35,
+    "savedPaise": 465000,
+    "tally": {
+      "readbacks": 35,
+      "readbackAmountMatch": 35,
+      "readbackAmountMismatch": 0,
+      "saved": 35,
+      "cancelled": 0,
+      "clarify": 0,
+      "otherOutcome": {}
+    }
+  },
+  "undoDebug": [
+    "cash:9700->rev:-9700:reversal:cust",
+    "payment:15000->rev:15000:reversal:cust",
+    "payment:20000->rev:20000:reversal:cust",
+    "cash:9700->rev:-9700:reversal:cust",
+    "payment:5000->rev:5000:reversal:cust"
+  ],
+  "kindSums": [
+    [
+      "credit_sale",
+      3638800,
+      167
+    ],
+    [
+      "payment",
+      -445000,
+      34
+    ],
+    [
+      "reversal",
+      20600,
+      5
+    ],
+    [
+      "cash_sale",
+      7062000,
+      345
+    ]
+  ],
+  "balanceParts": {
+    "creditSaved": 3618800,
+    "paymentsSaved": 465000,
+    "undoCredit": 0,
+    "undoPayment": 40000,
+    "outstanding": 3233800
+  },
+  "undo": {
+    "attempted": 6,
+    "saved": 5,
+    "tally": {
+      "readbacks": 5,
+      "readbackAmountMatch": 5,
+      "readbackAmountMismatch": 0,
+      "saved": 5,
+      "cancelled": 0,
+      "clarify": 1,
+      "otherOutcome": {}
+    }
+  },
+  "ledger": {
+    "entries": 551,
+    "bills": 512,
+    "billsIssued": 510,
+    "outstandingPaise": 3233800,
+    "expectedOutstandingPaise": 3193800,
+    "outstandingCrossCheckDeltaPaise": 40000,
+    "invariantErrors": 0,
+    "invariantErrorSample": []
+  },
+  "briefingStatusByDay": {
+    "collections:ok": 1,
+    "dues_age:ok": 39,
+    "concentration:ok": 38,
+    "collections:act": 41,
+    "concentration:watch": 3,
+    "attention:tax_not_set": 503,
+    "concentration:act": 1,
+    "dues_age:watch": 3
+  },
+  "problemAlertsByCode": {
+    "cash_shortage": 15,
+    "overdue": 6
+  },
+  "collections": {
+    "maxOverdueCustomersPerDay": 3,
+    "maxOverdueEligibleConsentPhonePerDay": 2,
+    "maxQueuedPerDay": 1,
+    "maxNoPhonePerDay": 1,
+    "ownerApprovals": 2,
+    "shareOffers": 2,
+    "sharesDropped": 0,
+    "textsHeldInMemory": 2,
+    "messagesSentOutsideApp": 0
+  },
+  "commitmentsConfirmed": 2,
+  "askOutcomes": {
+    "answer": 84
+  }
+}
