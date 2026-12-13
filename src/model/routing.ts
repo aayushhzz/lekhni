@@ -9,6 +9,10 @@ export interface Route {
   fallback: string | null;
   timeoutMs: number;
   why: string;
+  /** Reasoning tokens on (deepseek-r1) or off (qwen3 labelling). Defaults to off. */
+  think?: boolean;
+  /** Max tokens to generate. Unset means the client default. */
+  numPredict?: number;
 }
 
 export const ROUTES: Record<ModelTask, Route> = {
@@ -16,6 +20,7 @@ export const ROUTES: Record<ModelTask, Route> = {
     model: "qwen3:4b-instruct",
     fallback: "qwen3:8b",
     timeoutMs: 8000,
+    think: false,
     why: "Labels one utterance with one action from a fixed list (navigation, queries). Small, fast, deterministic.",
   },
   chat: {
@@ -46,6 +51,8 @@ export const ROUTES: Record<ModelTask, Route> = {
     model: "deepseek-r1:8b",
     fallback: "qwen3:8b",
     timeoutMs: 20000,
+    think: true,
+    numPredict: 700,
     why: "Financial reasoning for Business Advisor (K23) and complex account Q&A. Outputs verified JSON only.",
   },
 };
