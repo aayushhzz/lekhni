@@ -6,7 +6,7 @@ import { buildMessage } from "../share/messages";
 import { shareText } from "../share/textShare";
 import { addCustomerOutcome, daysSinceLastPayment, khataFilter, phoneOf, removePhoneFromRecords, renameOutcome, runningBalances, savePhoneOutcome, upsertRecord, statementLines, withLedgerVisit, type KhataChip } from "./customerRules";
 import { NoticeQueue, INFO_FADE_MS, type NoticeType } from "./notices";
-import { pendingExpired } from "./pendingActions";
+import { pendingExpired, similarItemNames } from "./pendingActions";
 import { billActionGroups } from "./billActions";
 import type { Actor } from "../auth/writes";
 import { whatsAppLink } from "../share/whatsapp";
@@ -19,15 +19,16 @@ import { buildScreenContext } from "../ai/context";
 import { advise, type Advice } from "../advisor/advise";
 import { recordOutcome } from "../advisor/memory";
 import { ask } from "../ask/ask";
-import { renderBriefing } from "../briefing/briefing";
 import { ollamaClient } from "../model/client";
 import { addCommitment, setCommitmentStatus } from "../problems/commitments";
+import { demoStepsHtml, problemListHtml } from "../problems/render";
 import { runBarCommand, runBarCommandAsync, isBarShortcut, type BarResult } from "./agentBar";
 import {
   advisorCardHtml, briefingCardHtml, cashRadarHtml, computeIntel, ensureAdvisorMemory, matchVoiceIntel,
   prepareReminderDraft, presetSwitcherHtml, recordReminderEvent, reminderDraftModalHtml, type ReminderDraft,
 } from "./intelligence";
 import { BUSINESS_PRESETS } from "./presets";
+import { autoCloseSaved, collectionsCardHtml, prepareCollectionItem, shareCollectionReminder, shareNotice } from "./collectionsCard";
 import { aiInterpreterFromEnv } from "../intent/ai";
 import { ollamaTransport } from "../intent/ollama";
 
@@ -60,6 +61,8 @@ import { buildDemoSaved } from "./demoData";
 import { label, type LabelKey } from "./labels";
 import { hapticTick } from "./feedback";
 import { activeBrowseTab, BROWSE_TABS, MAX_GHOST_CHIPS, orbPhase, type BrowseTab } from "./stage";
+import { buildBriefing, renderBriefing } from "../briefing/briefing";
+import { briefingDue, markBriefingShown } from "../briefing/delivery";
 import { createVoiceSession, transitionSession, type VoiceSessionEvent, type VoiceSessionState } from "../voice/session";
 import { qrSvg } from "../billing/qr";
 import { isValidUpiId, upiPayLink } from "../billing/upi";
@@ -67,8 +70,9 @@ import devanagariFontUrl from "../pdf/fonts/NotoSansDevanagari_400Regular.ttf?ur
 import {
   billDocumentFor, billText, ctxAt, daySummary, dayKeyOf, hasTaxNotSet, loadSaved, newId, owedRows,
   parseRupeesToPaise, parseTaxPercent, regimeOf,
-  saveState, STARTER_ITEMS, startSession, type BusinessType, type Profile, type Saved,
+  saveState, startSession, type BusinessType, type Profile, type Saved,
 } from "./state";
+import { DEFAULT_BUSINESS_TYPE, PRESET_CHOICES, starterItemsFor } from "../onboarding/presetChoice";
 import { itemsFromImport, parseImportFile, type ImportPreview } from "./inventory";
 
 type View =
@@ -109,6 +113,7 @@ interface Ui {
   aiConfig: AiConfig;
   ttsConfig: TtsConfig;
   onbStep: 1 | 2 | 3;
+  onbPreset: BusinessType; // K27: the preset picked on onboarding step 1; saved with the shop on first save
   wisprAutoSend: boolean;
   barOpen: boolean; // the agent bar's reply overlay (agentBar.ts)
   typeOpen: boolean; // K26: the [⌨] text box on the Voice Stage (Home); the bar stays hidden until it is opened
@@ -250,6 +255,7 @@ const ui: Ui = {
   aiConfig: readAiConfig(),
   ttsConfig: readTtsConfig(),
   onbStep: 1,
+  onbPreset: DEFAULT_BUSINESS_TYPE,
   wisprAutoSend: readWisprAutoSend(),
   barOpen: false,
   typeOpen: false,
@@ -313,6 +319,13 @@ function readSyncConfig(): SyncConfig | null {
 }
 
 let syncRaw: Pick<SyncState, "status" | "pending"> | null = null;
+
+/** K17 §3.3: "table/recordId" for every record the current ledger holds. Read at each sync, so a cleared ledger counts zero. */
+function currentRecordKeys(): Set<string> {
+  const keys = new Set(stateRecords(saved).map((r) => `${r.table}/${r.recordId}`));
+  for (const e of saved.session?.ledger.entries ?? []) keys.add(`entries/${e.id}`);
+  return keys;
+}
 function chipText(): string {
   return syncStatus && syncRaw ? syncChipText(currentLang(), syncRaw, syncStatus.text) : "";
 }
@@ -339,6 +352,7 @@ async function bootSync(): Promise<void> {
     store: await openLocalStore(),
     transport: cfg ? httpTransport(cfg) : undefined,
     onStatus: (st, raw) => { syncStatus = st; syncRaw = raw; paintSync(); },
+    isCurrent: (row) => currentRecordKeys().has(`${row.table}/${row.recordId}`),
   });
   // K09 §3, §6: a new device takes the shop's data from the server; a device with a session takes entries it lacks.
   const pulled = await syncHook.pull();
@@ -1009,7 +1023,8 @@ function saveSetup(form: HTMLFormElement): void {
   const session: Session = saved.session
     ? { ...saved.session, shop, items: finalItems }
     : startSession(shop, finalItems, ui.lang);
-  saved = { session, profile };
+  // K27: the preset picked in onboarding is saved with the shop; an existing shop keeps its type.
+  saved = { session, profile, businessType: saved.session ? saved.businessType : ui.onbPreset };
   say(L("saved_ok"));
   ui.view = { name: "home" };
   persist();
@@ -1312,7 +1327,20 @@ function pendingCard(s: Session): string {
       <button class="link-btn" data-act="quick" data-text="cancel">${esc(L("cancel_action"))}</button>
     </div>`;
   }
-  if (p.kind === "new_customer" || p.kind === "new_item") {
+  if (p.kind === "new_item") {
+    const similar = similarItemNames(p.draft.itemName, s.items)
+      .map((name) => `<button class="pick-btn" data-act="quick" data-text="${esc(name)}"><strong>${esc(name)}</strong></button>`).join("");
+    return `<div class="action-card enter">
+      <p class="action-prompt">${esc(p.prompt)}</p>
+      ${similar ? `<div class="pick-list">${similar}</div>` : ""}
+      <div class="pair">
+        <button class="btn-confirm yes" data-act="yes">${ICO.check}<span>${esc(L("haan"))}</span></button>
+        <button class="btn-confirm no" data-act="no">${ICO.x}<span>${esc(L("nahi"))}</span></button>
+      </div>
+      <button class="link-btn" data-act="quick" data-text="cancel">${esc(L("cancel_action"))}</button>
+    </div>`;
+  }
+  if (p.kind === "new_customer") {
     return `<div class="action-card enter">
       <p class="action-prompt">${esc(p.prompt)}</p>
       <div class="pair">
@@ -1419,6 +1447,8 @@ function homeView(s: Session): string {
     : `<ul class="ledger-list">${top.map((r) => `<li><button class="ledger-row" data-act="customer" data-id="${esc(r.customer.id)}"><span class="row-name">${esc(r.customer.name)}</span><span class="badge due">${esc(balanceText(r.balance))}</span></button></li>`).join("")}</ul>`;
   const today = daySummary(s.ledger, dayKeyOf(nowCtx()));
   const nowIso = nowCtx().now;
+  const closedReminders = autoCloseSaved(saved, nowIso); // K21 §3: paid_claimed closes on a later payment
+  if (closedReminders) { saved = closedReminders; persist(); }
   const snap = computeIntel(saved, nowIso);
   const advice = ui.advisor ?? snap?.fallbackAdvice ?? null;
   const bType = saved.businessType ?? "trader";
@@ -1441,7 +1471,10 @@ function homeView(s: Session): string {
       </div>
 
       ${snap ? briefingCardHtml(snap.briefing, s.lang) : ""}
+      ${snap ? collectionsCardHtml(saved, nowIso, s.lang) : ""}
       ${snap ? cashRadarHtml(saved, snap, ui.payableFormOpen) : ""}
+      ${snap ? problemListHtml(snap.detection, snap.names, s.lang) : ""}
+      ${snap ? demoStepsHtml({ salesPaise: snap.briefing.salesPaise, detection: snap.detection, names: snap.names, lang: s.lang }) : ""}
       ${advice ? advisorCardHtml(advice, ui.advisorLoading) : ""}
       ${ui.activeDraft ? reminderDraftModalHtml(ui.activeDraft, dayKeyOf(nowCtx())) : ""}
 
@@ -1835,6 +1868,20 @@ function saleButton(): string {
   return `<button class="btn-primary" data-act="go" data-to="talk">${esc(L("sale_btn"))}</button>`;
 }
 
+/** K19 §5: yesterday's briefing lines in the session's language. A read: nothing is written. */
+function briefingLines(s: Session): string[] {
+  const b = buildBriefing(s.ledger, s.customers, s.items, nowCtx().now, "Asia/Kolkata");
+  return renderBriefing(b, s.customers, s.lang);
+}
+
+/** K19 §5–§6: the briefing as text first; "Sunao" reads it aloud only when speech is on and supported. */
+function briefingPanelHtml(s: Session): string {
+  const speak = ttsSupported() && ui.voiceOut
+    ? `<button class="mini-pill" data-act="briefing-speak">${ICO.volOn}<span>${esc(L("briefing_sunao"))}</span></button>`
+    : "";
+  return `<div class="panel briefing"><ol class="briefing-lines">${briefingLines(s).map((l) => `<li>${esc(l)}</li>`).join("")}</ol>${speak}</div>`;
+}
+
 function todayView(s: Session): string {
   const day = dayKeyOf(nowCtx());
   const sum = daySummary(s.ledger, day);
@@ -1844,6 +1891,7 @@ function todayView(s: Session): string {
     : `<ul class="ledger-list">${bills.map((b) => `<li><button class="ledger-row" data-act="bill" data-id="${esc(b.id)}"><span class="row-name">${esc(b.number)}</span><span class="badge ${b.status === "cancelled" ? "zero" : ""}">${esc(money(b.totalPaise))}${b.status === "cancelled" ? ` · ${esc(L("cancelled"))}` : ""}</span></button></li>`).join("")}</ul>`;
   const kv = (k: LabelKey, v: number) => `<div class="kv"><span>${esc(L(k))}</span><strong>${esc(money(v))}</strong></div>`;
   return `<section class="panel-stack enter">
+    ${briefingPanelHtml(s)}
     <div class="panel">${kv("cash_sales", sum.cashSalesPaise)}${kv("credit_sales", sum.creditSalesPaise)}${kv("payments", sum.paymentsPaise)}<hr class="hairline">${kv("net", sum.net)}</div>
     <div class="panel"><h2>${esc(L("bills_today"))}</h2>${rows}</div>
     ${ledgerAuditHtml(s)}
@@ -1900,11 +1948,14 @@ function onboardingWizardView(): string {
 
   let stepCard = "";
   if (step === 1) {
-    const activeType = saved.businessType ?? "trader";
     stepCard = `<div class="onb-card enter">
       <h2 class="setup-heading">${esc(L("onb_q1"))}</h2>
       <p class="setup-sub">${esc(L("setup_subtitle"))}</p>
-      ${presetSwitcherHtml(activeType)}
+      <p class="hint-note" id="onb-preset-label">${esc(L("preset_pick"))}</p>
+      <div class="onb-lang-grid" role="group" aria-labelledby="onb-preset-label" style="grid-template-columns:1fr">
+        ${PRESET_CHOICES.map((p) =>
+          `<button type="button" class="onb-lang-card" data-act="onb-preset" data-preset="${p.id}" aria-pressed="${p.id === ui.onbPreset}"><span>${esc(p.badge)}</span><small>${esc(p.subtitle)}</small></button>`).join("")}
+      </div>
       <label class="sr" for="onb-shop">${esc(L("shop_name"))}</label>
       <input id="onb-shop" class="onb-input-lg" name="shop_name" required autofocus placeholder="e.g. Mehta Electricals & Hardware" value="${esc(d.shopName)}">
       <button type="button" class="btn-secondary" data-act="onb-demo-shop">${ICO.bolt}<span>${esc(L("onb_demo_shop"))}</span></button>
@@ -2149,6 +2200,10 @@ document.addEventListener("click", (e) => {
       render();
       break;
     }
+    case "briefing-speak": {
+      if (saved.session) speakReply(briefingLines(saved.session).join(" "));
+      break;
+    }
     case "speak": {
       const idx = Number(el.dataset.i);
       const line = ui.lines[idx];
@@ -2240,7 +2295,8 @@ document.addEventListener("click", (e) => {
       const form = el.closest("form");
       if (form) readSetupForm(form as HTMLFormElement);
       const existing = new Set(ui.setupRows.map((r) => r.name.toLowerCase()));
-      const starter = BUSINESS_PRESETS[saved.businessType ?? "trader"]?.items ?? STARTER_ITEMS;
+      // K27: a new shop takes the preset picked in onboarding; an existing shop keeps its saved type.
+      const starter = starterItemsFor(saved.session ? saved.businessType ?? DEFAULT_BUSINESS_TYPE : ui.onbPreset);
       for (const it of starter) {
         if (!existing.has(it.name.toLowerCase())) ui.setupRows.push(itemToRow(it));
       }
@@ -2290,14 +2346,19 @@ document.addEventListener("click", (e) => {
       render();
       break;
     }
+    case "onb-preset": {
+      const p = el.dataset.preset as BusinessType | undefined;
+      if (p === "trader" || p === "service" || p === "retail") { ui.onbPreset = p; render(); }
+      break;
+    }
     case "onb-demo-shop": {
-      ui.setupDraft.shopName = BUSINESS_PRESETS[saved.businessType ?? "trader"].profile.name;
+      ui.setupDraft.shopName = BUSINESS_PRESETS[ui.onbPreset].profile.name;
       ui.notices.clear();
       render();
       break;
     }
     case "onb-demo-full": {
-      loadFullDemo();
+      loadFullDemo(saved.session ? undefined : ui.onbPreset);
       break;
     }
     case "demo-script": {
@@ -2442,6 +2503,12 @@ document.addEventListener("click", (e) => {
       }
       break;
     }
+    case "draft-reminder": {
+      // K22 §5: opens the K21 draft only. Nothing is sent from here; the owner approves it in the draft.
+      ui.activeDraft = prepareReminderDraft(saved, id, nowCtx().now);
+      render();
+      break;
+    }
     case "draft-close": {
       ui.activeDraft = null;
       render();
@@ -2464,6 +2531,29 @@ document.addEventListener("click", (e) => {
         saved = { ...saved, reminders: remState };
         persist();
       }
+      break;
+    }
+    case "collections-prepare": {
+      // K21 §1 A2: the owner's first tap. Queues and approves one reminder; nothing is sent here.
+      const nextReminders = prepareCollectionItem(localActor(), saved, id, nowCtx().now);
+      if (nextReminders) { saved = { ...saved, reminders: nextReminders }; persist(); }
+      render();
+      break;
+    }
+    case "collections-share": {
+      // K21 §1 A2: the owner's second tap. The share sheet opens inside this click, the text leaves by the phone's share.
+      const nav = navigator;
+      void shareCollectionReminder(localActor(), saved, el.dataset.rem ?? "", nowCtx().now, {
+        share: typeof nav.share === "function" ? (d) => nav.share(d) : undefined,
+        copy: (t) => nav.clipboard.writeText(t),
+      }).then((out) => {
+        if (!out) return;
+        saved = { ...saved, reminders: out.state };
+        persist();
+        const notice = shareNotice(out.result);
+        if (notice) say(notice.text, notice.type);
+        render();
+      });
       break;
     }
     default: break;
@@ -2625,6 +2715,13 @@ document.addEventListener("input", (e) => {
   }
 });
 
+// K19 §6: the first open of an IST day at or after 05:00 lands on Aaj ka hisaab, where the briefing is. Records the date once.
+const openedMs = Date.now();
+if (saved.session && briefingDue(saved.session.shop, openedMs)) {
+  saved = { ...saved, session: { ...saved.session, shop: markBriefingShown(saved.session.shop, openedMs) } };
+  persist();
+  ui.view = { name: "today" };
+}
 render();
 void bootSync();
 // On a desktop, dictation (Wispr Flow) types into whatever field has focus, so the bar takes focus on open.
