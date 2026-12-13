@@ -23,6 +23,8 @@ export function newSession(shop: Shop, customers: Customer[], items: Item[], lan
 /** One utterance. An open question older than 10 minutes is dropped, not answered (S5). */
 /** Pending kinds where a yes-word means "go ahead" (K05 §4). Other kinds keep their own answers. */
 const APPROVABLE = new Set<Pending["kind"]>(["confirm", "new_customer", "new_item", "ask_unit"]);
+/** Commands that can never be an answer to a sale question (amount or item). "cancel" parses as undo, so undo is not here. */
+const NEW_COMMAND_INTENTS = new Set<Command["intent"]>(["payment", "query_balance", "query_daily_total", "query_owed_list"]);
 
 export function handle(prev: Session, utterance: string, ctx: Ctx): Turn {
   // The approval gate runs before the parser: "likh do" must not read "do" as the number 2 (K05 §4).
@@ -37,7 +39,10 @@ export function handleCommand(prev: Session, cmd: Command, utterance: string, ct
     const s = { ...prev, pending: null };
     return { ...stay(s, t(s.lang, "expired"), "expired"), intent: cmd.intent, expiredPending: true };
   }
-  const s0: Session = { ...prev, lang: detectLang(utterance) ?? prev.lang };
+  // A complete new command is never an answer to an open amount or item question (pilot sim finding 3):
+  // "Priya ne 200 rupaye diye" must not become a 200 credit sale for whoever the open sale was for.
+  const newCommand = NEW_COMMAND_INTENTS.has(cmd.intent) && (prev.pending?.kind === "ask_amount" || prev.pending?.kind === "ask_item");
+  const s0: Session = { ...prev, pending: newCommand ? null : prev.pending, lang: detectLang(utterance) ?? prev.lang };
   let step = s0.pending ? answerPending(s0, cmd, utterance, ctx) : fresh(s0, cmd, ctx);
   // Only a state transition to a new pending question restarts the 10-minute clock (S5).
   // Reprompts on unrelated/garbage input must NOT extend an expiring write forever.

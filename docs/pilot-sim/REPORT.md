@@ -6,7 +6,7 @@
 Every number below comes from one run of the script, `npm run pilot:sim` (`PILOT_SIM_WRITE=1 vitest run evals/pilot-sim.test.ts`). The run writes `docs/pilot-sim/results.json`. The run is deterministic (seed `20261130`), so repeating it gives the same numbers.
 
 Other checks run in the same session:
-- `npm test`: 1326 passed, 4 skipped (includes the K11 guard test and the new simulation's assertions).
+- `npm test`: 1338 passed, 4 skipped (includes the K11 guard test, the new simulation's assertions, and the finding 3 regression test).
 - `npm run eval`: parse 34/34, voicenav 94/94, collections 5/5, ask 18/18, conversation 14/14, advisor 30/30, demo 5/5.
 - `npm run gate`: all hard checks pass. 8 pilot gates are still **pending**: G1 to G7 in `docs/pilot-review.md` and the tax-config check (G1). The simulation does not clear any of them.
 
@@ -27,11 +27,11 @@ Other checks run in the same session:
 | Multi-word probe "chana dal" | 42 tries, 40 saved, 2 clarify | `multiWordProbe.tally` |
 | Payments saved | 35, total ₹4,650.00 | `payments.saved`, `paise` |
 | Undo phrase tried (once a week) | 6; 5 reversed, 1 clarify | `undo.attempted`, `saved` |
-| Ledger entries / bills | 551 entries; 512 bills, 510 issued, 2 cancelled | `ledger.entries`, `bills`, `billsIssued` |
+| Ledger entries / bills | 551 entries; 511 bills, 509 issued, 2 cancelled | `ledger.entries`, `bills`, `billsIssued` |
 | Invariant errors (append-only, integer paise, bill numbers never reused) | 0 | `ledger.invariantErrors` |
-| Outstanding at end, per ledger | ₹32,338.00 | `ledger.outstandingPaise` |
+| Outstanding at end, per ledger | ₹31,938.00 | `ledger.outstandingPaise` |
 | Outstanding, per the driver's own count | ₹31,938.00 | `ledger.expectedOutstandingPaise` |
-| **Difference (open, unreconciled)** | **₹400.00** | `ledger.outstandingCrossCheckDeltaPaise` |
+| **Difference (reconciled, see RECON.md)** | **₹0.00** | `ledger.outstandingCrossCheckDeltaPaise` |
 | Morning briefings | 42 | `briefingStatusByDay` |
 | Problem alerts raised across mornings | cash shortage 15, overdue 6 (not de-duplicated) | `problemAlertsByCode` |
 | Customers overdue per day (max) | 3; eligible (phone, consent, ≥ ₹50) max 2 | `collections.maxOverdue*` |
@@ -45,7 +45,7 @@ Other checks run in the same session:
 
 1. **Sales lost after an unanswered question.** When a sale phrase has no amount, the engine asks, and the shopkeeper's next phrase arrives after the pending question has expired (10 minutes, S5), the engine replies "expired" and the new phrase is not recorded. This happened 24 times. The simulated gap between sales was about 75 minutes, so the expiry fired. Real counter timing could differ. This is a product gap to check against K05 before the pilot.
 2. **Multi-word item names.** In an earlier scratch check, not kept and not reproducible from the script, the item table names "chana dal" and "tur dal" returned `new_item` on several phrases. With single-word table names (`chana`, `arhar`), the spoken "chana dal" was recognised 40 times out of 42. The script keeps the single-word table and measures the probe every day. Whether the engine should match multi-word names is for the orchestrator to decide.
-3. **Reconciliation gap, open.** The ledger's own sums do not match the driver's count. By kind, the ledger holds ₹36,388.00 of credit sales (167 entries), the driver counted ₹36,188.00 (166 saved). The ledger holds −₹4,450.00 of payments (34 entries), the driver counted ₹4,650.00 (35 saved). The ledger's five reversal entries total +₹206.00, which the driver does not track by kind. The overall gap is ₹400.00. The cause is not yet known. It may be a driver counting error or an engine accounting issue around undo of a payment. The script records the difference and does not assert on it, so `npm test` stays green. **Do not treat the ledger as reconciled until this is explained.**
+3. **Reconciliation gap, resolved (was ₹400.00).** The ledger held ₹36,388.00 of credit sales (167 entries) and −₹4,450.00 of payments (34 entries), against the driver's ₹36,188.00 (166) and ₹4,650.00 (35). The cause was an engine bug: a payment said while a sale was waiting for its amount was saved as a ₹200.00 credit sale for the open sale's customer (entry `sim-1043`, bill `sim-1042`). The engine now treats a payment or query as a new command. The rerun ledger matches the driver by kind and by total. Details and entry ids: [RECON.md](RECON.md). A related driver-script question is open (the simulated clock runs backwards within a day); see RECON.md.
 4. **Tax.** No item has a tax rate. Every bill is "tax not set" and none is marked GST-ready. The CBIC rate page fetched for this run had no rate table (see `SOURCES.md`, S2). No GST status is claimed.
 
 ## What the simulation cannot show

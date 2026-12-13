@@ -65,13 +65,13 @@
   "kindSums": [
     [
       "credit_sale",
-      3638800,
-      167
+      3618800,
+      166
     ],
     [
       "payment",
-      -445000,
-      34
+      -465000,
+      35
     ],
     [
       "reversal",
@@ -89,7 +89,7 @@
     "paymentsSaved": 465000,
     "undoCredit": 0,
     "undoPayment": 40000,
-    "outstanding": 3233800
+    "outstanding": 3193800
   },
   "undo": {
     "attempted": 6,
@@ -106,11 +106,11 @@
   },
   "ledger": {
     "entries": 551,
-    "bills": 512,
-    "billsIssued": 510,
-    "outstandingPaise": 3233800,
+    "bills": 511,
+    "billsIssued": 509,
+    "outstandingPaise": 3193800,
     "expectedOutstandingPaise": 3193800,
-    "outstandingCrossCheckDeltaPaise": 40000,
+    "outstandingCrossCheckDeltaPaise": 0,
     "invariantErrors": 0,
     "invariantErrorSample": []
   },
@@ -120,7 +120,7 @@
     "concentration:ok": 38,
     "collections:act": 41,
     "concentration:watch": 3,
-    "attention:tax_not_set": 503,
+    "attention:tax_not_set": 502,
     "concentration:act": 1,
     "dues_age:watch": 3
   },
