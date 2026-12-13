@@ -10,6 +10,7 @@ import { pendingExpired, similarItemNames } from "./pendingActions";
 import { billActionGroups } from "./billActions";
 import type { Actor } from "../auth/writes";
 import { whatsAppLink } from "../share/whatsapp";
+import { resolveItemTax, suggestTaxRate } from "../tax/suggest";
 import type { Customer, Item, Lang, Session, TaxStatus } from "../engine/types";
 import { balance, cancelBill, LedgerError, reverseEntry } from "../ledger/ledger";
 import { checkBill, checkBillNumbers, checkBills, checkLedger, checkSingleShop } from "../ledger/invariants";
@@ -81,7 +82,7 @@ type View =
   | { name: "bills" } | { name: "bill"; id: string } | { name: "setup" } | { name: "today" };
 
 interface Line { who: "you" | "app"; text: string; time: string }
-interface SetupRow { name: string; unit: string; price: string; tax: string; hsn: string }
+interface SetupRow { name: string; unit: string; price: string; tax: string; hsn: string; confirmSuggestion?: boolean }
 interface SetupDraft {
   shopName: string; address: string; phone: string; taxStatus: TaxStatus;
   gstin: string; stateCode: string; upiId: string; prefix: string;
@@ -1000,6 +1001,7 @@ function readSetupForm(form: HTMLFormElement): void {
       price: r.querySelector<HTMLInputElement>("[name=item_price]")?.value ?? "",
       tax: r.querySelector<HTMLInputElement>("[name=item_tax]")?.value ?? "",
       hsn: r.querySelector<HTMLInputElement>("[name=item_hsn]")?.value ?? "",
+      confirmSuggestion: r.querySelector<HTMLInputElement>("[name=item_suggest_ok]")?.checked ?? false,
     }));
   }
 }
@@ -1008,6 +1010,7 @@ function saveSetup(form: HTMLFormElement): void {
   readSetupForm(form);
   const d = ui.setupDraft;
   const taxStatus = d.taxStatus;
+  const gstDraft = taxStatus === "regular";
   const shopName = d.shopName.trim();
   if (shopName === "") { say(L("need_shop"), "error"); render(); return; }
   if (taxStatus === "regular" && d.gstin.trim() === "") {
@@ -1024,7 +1027,10 @@ function saveSetup(form: HTMLFormElement): void {
     const tax = parseTaxPercent(r.tax);
     if (r.price.trim() !== "" && price === null) { say(`${r.name}: ${L("price")}`, "error"); render(); return; }
     if (tax === undefined) { say(`${r.name}: ${L("tax_rate")}`, "error"); render(); return; }
-    items.push({ name: r.name.trim(), aliases: [], unit: r.unit, taxRatePercent: tax, defaultPaise: price, hsn: r.hsn.trim() || null });
+    // K02 §5 / CLAUDE.md rule 5: a suggestion is saved only when the owner ticked its confirm box. Otherwise the item is "tax not set".
+    const suggestion = gstDraft ? suggestTaxRate({ name: r.name, hsn: r.hsn }) : null;
+    const resolved = resolveItemTax({ typedRate: tax, typedHsn: r.hsn, suggestion, ownerConfirmed: r.confirmSuggestion === true });
+    items.push({ name: r.name.trim(), aliases: [], unit: r.unit, taxRatePercent: resolved.taxRatePercent, defaultPaise: price, hsn: resolved.hsn });
   }
   // Items enter the table only from the rows the shopkeeper sees and saves here (L5). Starter defaults are never saved silently.
   const finalItems = items;
@@ -1921,12 +1927,20 @@ function todayView(s: Session): string {
 function setupRowHtml(r: SetupRow, i: number): string {
   // K14 §2: GST % and HSN fields only exist for regular shops. Other shops never see them.
   const gst = ui.setupDraft.taxStatus === "regular";
+  // Suggestion from the dated CBIC snapshot: shown with its source and date; used only if the owner ticks the box.
+  const s = gst ? suggestTaxRate({ name: r.name, hsn: r.hsn }) : null;
+  const suggestHtml = s ? `<label class="suggest">
+      <input type="checkbox" name="item_suggest_ok"${r.confirmSuggestion ? " checked" : ""}>
+      Suggested GST ${s.gstPercent}% (HSN ${esc(s.hsn)}, ${esc(s.description)}${s.condition ? `; applies only if ${esc(s.condition)}` : ""}).
+      Source: <a href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">CBIC notification</a>, read ${esc(s.readOn)}. Tick to confirm.
+    </label>` : "";
   return `<div class="item-row" data-row="${i}">
     <input name="item_name" value="${esc(r.name)}" placeholder="${esc(L("item_name"))}" autocomplete="off">
     <select name="item_unit">${UNITS.map((u) => `<option value="${u}"${u === r.unit ? " selected" : ""}>${u}</option>`).join("")}</select>
     <input name="item_price" inputmode="decimal" value="${esc(r.price)}" placeholder="MRP ₹">
     ${gst ? `<input name="item_tax" inputmode="numeric" value="${esc(r.tax)}" placeholder="GST %">
-    <input name="item_hsn" inputmode="numeric" value="${esc(r.hsn)}" placeholder="HSN">` : ""}
+    <input name="item_hsn" inputmode="numeric" value="${esc(r.hsn)}" placeholder="HSN">
+    ${suggestHtml}` : ""}
     <button type="button" class="icon-btn sm" data-act="item-remove" data-i="${i}" aria-label="${esc(L("remove"))}">${ICO.x}</button>
   </div>`;
 }
