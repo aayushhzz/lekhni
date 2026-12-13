@@ -1,8 +1,12 @@
 # Lekhni: speaker notes
 
-Deck: `lekhni-pitch.pptx` (10 slides: cover, problem, market, competitors, voice, how, built, risks, live demo, sources). Repo: https://github.com/aayushhzz/lekhni . The deck supports the live demo; switch to the app at slide 9.
+Deck: `lekhni-pitch.pptx` (10 slides: cover, problem, market, competitors, voice, how, product, built, risks, live demo). Repo: https://github.com/aayushhzz/lekhni . The deck supports the live demo; switch to the app at slide 10.
 
 Before going on stage: `npm run dev` or open https://lekhni.aayushacc5.workers.dev, load the sample shop ("Open full demo"). The hosted app runs on rules; the AI advisor needs a local Ollama. Say so if asked.
+
+## Slide cues
+- How it works (slide 6): point at the read-back on the screenshot; nothing is saved until the owner says yes.
+- The product (slide 7): do the ask live ("Who owes me the most?"), then show the day summary.
 
 ## Live demo (about 2:30)
 
