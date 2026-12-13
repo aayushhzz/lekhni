@@ -75,6 +75,7 @@ const EN = {
   problem_cover: "Collections that could close the gap: {list}.",
   problem_more: "{count} more alerts.",
   problem_action_draft: "Draft a reminder",
+  problem_none: "No problems right now.",
 };
 
 const HINGLISH: Record<keyof typeof EN, string> = {
@@ -150,6 +151,7 @@ const HINGLISH: Record<keyof typeof EN, string> = {
   problem_cover: "Ye khate mil kar kami poori kar sakte hain: {list}.",
   problem_more: "{count} aur alerts baaki.",
   problem_action_draft: "Yaad dilane ka draft banao",
+  problem_none: "Abhi koi problem nahi hai.",
 };
 
 const HI: Record<keyof typeof EN, string> = {
@@ -225,6 +227,7 @@ const HI: Record<keyof typeof EN, string> = {
   problem_cover: "ये खाते मिलकर कमी पूरी कर सकते हैं: {list}।",
   problem_more: "{count} और alerts बाकी।",
   problem_action_draft: "याद दिलाने का ड्राफ्ट बनाएं",
+  problem_none: "अभी कोई समस्या नहीं है।",
 };
 
 export const REPLIES: Record<Lang, Record<keyof typeof EN, string>> = { hi: HI, hinglish: HINGLISH, en: EN };
