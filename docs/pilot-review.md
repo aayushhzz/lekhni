@@ -58,3 +58,7 @@ The checker's Go rule is the K12 §7 rule. The Stop band is a proposal. Read the
 - Decided by: ____________________  Date: ____________________
 
 Shop names and phone numbers are never written in this file. Shops are referred to by code only.
+
+## G7: WhatsApp Business API (K15 Phase B only)
+Needed before Phase B ships. Phase A (wa.me links from the shop's own WhatsApp) does not need it.
+- [ ] PASSED: WhatsApp templates approved and API pricing checked on ____ (date)
