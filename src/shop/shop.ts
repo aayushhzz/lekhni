@@ -18,6 +18,8 @@ export interface ShopProfile {
   upiId: string | null;
 }
 
+export type CustomerSource = "typed" | "voice" | "contact_pick" | "csv";
+
 export interface CustomerRecord {
   id: string;
   shopId: string;
@@ -25,6 +27,23 @@ export interface CustomerRecord {
   phone: string | null;
   consent: ConsentRecord | null;
   deletedAt: string | null;
+  source: CustomerSource;
+  aliases: string[];                    // spoken variants, e.g. "Sharma" for "Sharma ji" (K16 §5)
+  contactRef: string | null;            // opaque id from the phone picker; device-local, never synced (K16 §2)
+  whatsappOptIn: ConsentRecord | null;  // K15 §4; off by default
+}
+
+/** K16 §2: a record saved before K16 has no source, aliases or contact link. Fills those in; nothing else changes. */
+export function migrateCustomer(
+  c: Omit<CustomerRecord, "source" | "aliases" | "contactRef" | "whatsappOptIn"> & Partial<Pick<CustomerRecord, "source" | "aliases" | "contactRef" | "whatsappOptIn">>,
+): CustomerRecord {
+  return {
+    ...c,
+    source: c.source ?? "typed",
+    aliases: c.aliases ?? [],
+    contactRef: c.contactRef ?? null,
+    whatsappOptIn: c.whatsappOptIn ?? null,
+  };
 }
 
 const PREFIX_RE = /^[A-Z][A-Z0-9]*$/;
@@ -117,7 +136,10 @@ export function addCustomer(actor: Actor, customers: CustomerRecord[], id: strin
   authorize(actor.role, "customer.write");
   const n = name.trim();
   if (n === "") throw new AuthError("customer name is required", "invalid");
-  const c: CustomerRecord = { id, shopId: actor.shopId, name: n, phone: null, consent: null, deletedAt: null };
+  const c: CustomerRecord = {
+    id, shopId: actor.shopId, name: n, phone: null, consent: null, deletedAt: null,
+    source: "typed", aliases: [], contactRef: null, whatsappOptIn: null,
+  };
   return [...customers, c];
 }
 
@@ -131,6 +153,8 @@ export function deleteCustomer(actor: Actor, customers: CustomerRecord[], id: st
   if (!c) throw new AuthError("customer not found", "invalid");
   if (c.shopId !== actor.shopId) throw new AuthError("record belongs to another shop", "wrong_shop");
   return customers.map((x) =>
-    x.id === id ? { ...x, name: "(hata diya)", phone: null, consent: null, deletedAt: atIso } : x,
+    x.id === id
+      ? { ...x, name: "(hata diya)", phone: null, consent: null, aliases: [], contactRef: null, whatsappOptIn: null, deletedAt: atIso }
+      : x,
   );
 }

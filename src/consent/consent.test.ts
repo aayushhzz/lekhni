@@ -47,7 +47,7 @@ describe("consent before a phone number is saved (K10 §4, K11 §3)", () => {
 
   it("refuses a phone for another shop's customer, and for a deleted customer", async () => {
     const { s, customers } = await withCustomer();
-    const foreign: CustomerRecord[] = [{ id: "c9", shopId: "other", name: "Asha", phone: null, consent: null, deletedAt: null }];
+    const foreign: CustomerRecord[] = [{ id: "c9", shopId: "other", name: "Asha", phone: null, consent: null, deletedAt: null, source: "typed", aliases: [], contactRef: null, whatsappOptIn: null }];
     expect(() => savePhone(s.owner.actor, foreign, "c9", OWNER_PHONE, { given: true, at: NOW_ISO })).toThrow(/another shop/);
     const deleted: CustomerRecord[] = [{ ...customers[0], deletedAt: NOW_ISO }];
     expect(() => savePhone(s.owner.actor, deleted, "c1", OWNER_PHONE, { given: true, at: NOW_ISO })).toThrow(/was deleted/);
