@@ -1,7 +1,7 @@
 // K17 §2.1, §2.3, §2.4, §3.2, §3.3, §3.4, §4.1, §4.2, §6.1. Pure checks for the polish items.
 import { describe, expect, it } from "vitest";
 import { NoticeQueue, INFO_FADE_MS, MAX_NOTICES } from "./notices";
-import { PENDING_ACTIONS, pendingExpired } from "./pendingActions";
+import { PENDING_ACTIONS, pendingExpired, similarItemNames } from "./pendingActions";
 import { billActionGroups } from "./billActions";
 import { syncChipText } from "./syncChip";
 import { LABELS, label, type LabelKey } from "./labels";
@@ -59,6 +59,15 @@ describe("K17 §4.1 and §4.2 pending states", () => {
         for (const lang of LANGS) expect(label(lang, key), `${k}/${key}/${lang}`).not.toBe("");
       }
     }
+  });
+
+  it("an unknown item offers Haan, Nahi and Cancel, plus similar shop items to pick", () => {
+    expect(PENDING_ACTIONS.new_item).toEqual(["haan", "nahi", "cancel_action"]);
+    const shop = [{ name: "atta" }, { name: "aloo" }, { name: "dal" }];
+    expect(similarItemNames("aaloo", shop)).toEqual([]);
+    expect(similarItemNames("alo", shop)).toEqual(["aloo"]);
+    expect(similarItemNames("kaju", shop)).toEqual([]);
+    expect(similarItemNames("al", shop)).toEqual([]);
   });
 
   it("an open question is expired only after ten minutes", () => {

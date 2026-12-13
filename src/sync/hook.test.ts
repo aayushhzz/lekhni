@@ -90,4 +90,27 @@ describe("sync hook", () => {
     expect(server.entryCount).toBe(1);
     expect(last()).toEqual({ text: "Sab save ho gaya", tone: "ok" });
   });
+
+  it("a cleared ledger reports zero pending, even though its old outbox rows are still in the store", async () => {
+    const store = new MemoryStore();
+    let ledgerHas = new Set<string>();
+    const statuses: OwnerStatus[] = [];
+    const hook = await startSyncHook({
+      store,
+      now: () => T0,
+      onStatus: (s) => statuses.push(s),
+      listenOnline: false,
+      isCurrent: (row) => ledgerHas.has(row.recordId),
+    });
+    ledgerHas = new Set(["e1", "e2"]);
+    hook.record([entry("e1", 100), entry("e2", 200)]);
+    await hook.flush();
+    expect(statuses[statuses.length - 1]).toEqual({ text: "Offline — 2 entries pending", tone: "warn" });
+    expect((await store.getAll("outbox")).length).toBe(2); // the rows stay; nothing is deleted
+
+    ledgerHas = new Set(); // storage cleared: the ledger no longer holds these records
+    await hook.wake();
+    expect(statuses[statuses.length - 1]).toEqual({ text: "Sab save ho gaya", tone: "ok" });
+    expect((await store.getAll("outbox")).length).toBe(2);
+  });
 });

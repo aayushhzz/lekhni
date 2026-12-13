@@ -49,12 +49,14 @@ export async function startSyncHook(opts: {
   onStatus: (s: OwnerStatus, raw: Pick<SyncState, "status" | "pending">) => void;
   now?: () => number;
   listenOnline?: boolean;
+  /** K17 §3.3: whether the current ledger still has this outbox row's record. Rows it lacks are not counted as pending. */
+  isCurrent?: (row: OutboxRow) => boolean;
 }): Promise<SyncHook> {
   const now = opts.now ?? Date.now;
   const { store } = opts;
   const deviceId = await deviceIdOf(store, now);
   const writer = new OutboxWriter(store, deviceId, now);
-  const engine = new SyncEngine({ store, transport: opts.transport ?? NO_SERVER, now });
+  const engine = new SyncEngine({ store, transport: opts.transport ?? NO_SERVER, now, isCurrent: opts.isCurrent });
 
   // Ids already in the local entries table or the outbox. Entries are append-only, so an id seen once is final.
   const known = new Set<string>([
