@@ -48,6 +48,7 @@ import { voiceReply } from "../voice/replies";
 import { buildDemoSaved } from "./demoData";
 import { label, type LabelKey } from "./labels";
 import { hapticTick } from "./feedback";
+import { activeBrowseTab, BROWSE_TABS, MAX_GHOST_CHIPS, orbPhase, type BrowseTab } from "./stage";
 import { qrSvg } from "../billing/qr";
 import { isValidUpiId, upiPayLink } from "../billing/upi";
 import devanagariFontUrl from "../pdf/fonts/NotoSansDevanagari_400Regular.ttf?url";
@@ -98,6 +99,7 @@ interface Ui {
   onbStep: 1 | 2 | 3;
   wisprAutoSend: boolean;
   barOpen: boolean; // the agent bar's reply overlay (agentBar.ts)
+  typeOpen: boolean; // K26: the [⌨] text box on the Voice Stage (Home); the bar stays hidden until it is opened
 }
 
 const UNITS = ["kg", "g", "l", "ml", "pc", "dozen", "packet", "quintal"];
@@ -222,6 +224,7 @@ const ui: Ui = {
   onbStep: 1,
   wisprAutoSend: readWisprAutoSend(),
   barOpen: false,
+  typeOpen: false,
 };
 
 const ttsEngine = new NeuralTtsEngine(ui.ttsConfig);
@@ -1003,6 +1006,10 @@ function renderBar(): void {
       }).observe(root);
     }
   }
+  // K26 §1: on Home the bar is closed until [⌨] opens it. Voice and the stage carry the page otherwise.
+  root.hidden = ui.view.name === "home" && !ui.typeOpen;
+  root.classList.toggle("is-type-open", ui.typeOpen);
+  document.querySelector<HTMLElement>(".type-toggle")?.setAttribute("aria-expanded", String(ui.typeOpen));
   alignBarToColumn();
   // On Home the bar moves to the middle of the page (the slot under the orb); on every other page it is pinned to the top.
   const slot = document.getElementById("home-bar-slot");
@@ -1113,6 +1120,10 @@ function syncBarBox(): void {
 }
 
 function focusBar(): void {
+  if (!ui.typeOpen) {
+    ui.typeOpen = true;
+    renderBar();
+  }
   document.getElementById("typebox")?.focus();
 }
 
@@ -1120,10 +1131,11 @@ function promptChips(): string {
   const items = ui.suggestions.length > 0
     ? ui.suggestions
     : QUICK_PROMPTS[currentLang()].map((p) => ({ label: p, utterance: p, kind: "query" as const }));
+  // K26 §1: at most three ghost chips.
   return `<div class="chips-wrap">
     <span class="chips-label">${esc(L("quick_try"))}</span>
     <div id="dynamic-chips" class="chips">
-      ${items.map((it) => `<button class="prompt-chip" data-act="quick" data-text="${esc(it.utterance)}">${esc(it.label)}</button>`).join("")}
+      ${items.slice(0, MAX_GHOST_CHIPS).map((it) => `<button class="prompt-chip" data-act="quick" data-text="${esc(it.utterance)}">${esc(it.label)}</button>`).join("")}
     </div>
   </div>`;
 }
@@ -1207,47 +1219,50 @@ function voiceAgentStage(s: Session): string {
   const lastAppIdx = ui.lines.map((l, i) => (l.who === "app" ? i : -1)).filter((i) => i >= 0).pop();
   const lastApp = lastAppIdx !== undefined ? ui.lines[lastAppIdx] : null;
   const lastYou = [...ui.lines].reverse().find((l) => l.who === "you") ?? null;
-  const orbInner = ui.listening || ui.speaking || ui.ttsState === "loading"
+  const latest = ui.notices.latest();
+  const phase = orbPhase({
+    listening: ui.listening,
+    speaking: ui.speaking,
+    ttsLoading: ui.ttsState === "loading",
+    aiThinking: ui.aiThinking,
+    errorText: latest?.type === "error" ? latest.text : "",
+  });
+  const waving = phase === "listening" || phase === "speaking" || phase === "understanding";
+  const orbInner = waving
     ? `<span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`
     : ICO.mic;
-  const statusText = ui.listening
-    ? L("mic")
-    : ui.aiThinking
-      ? "Thinking…"
-      : ui.ttsState === "loading"
-        ? "Loading voice…"
-        : ui.speaking
-          ? L("speaking")
-          : (ui.voiceOut ? L("voice_on") : L("voice_off"));
+  const statusText = {
+    off: L("orb_tap_to_speak"),
+    listening: L("orb_listening"),
+    understanding: L("orb_understanding"),
+    speaking: L("speaking"),
+    error: L("orb_error_recover"),
+  }[phase];
+  const quiet = ui.listening || ui.speaking || ui.ttsState === "loading" || !!s.pending;
 
   return `<div class="voice-hero enter">
     <div class="orb-stage">
       <span id="orb-status" class="orb-status${ui.listening ? " is-live" : ""}">${esc(statusText)}</span>
-      <button id="voice-orb" class="orb-btn${ui.listening ? " is-listening" : ""}${ui.speaking || ui.ttsState === "loading" ? " is-speaking" : ""}" data-act="mic" aria-label="${esc(L("mic"))}">
+      <button id="voice-orb" class="orb-btn orb-${phase}${ui.listening ? " is-listening" : ""}${ui.speaking || ui.ttsState === "loading" ? " is-speaking" : ""}" data-act="mic" aria-label="${esc(L("mic"))}">
         ${orbInner}
       </button>
       ${lastApp
         ? `<div class="live-caption" aria-live="polite"><p>${esc(lastApp.text)}</p></div>`
         : `<p class="caption-sub">${esc(L("mic"))} — ${esc(L("type_placeholder"))}</p>`}
-      <div class="voice-actions">
-        ${lastApp && ttsSupported() ? `<button class="mini-pill" data-act="speak" data-i="${lastAppIdx}" aria-label="${esc(L("replay_voice"))}">${ICO.volOn}<span>${esc(L("replay_voice"))}</span></button>` : ""}
-        <button id="stop-voice-btn" class="mini-pill stop" data-act="stop-voice" ${ui.speaking || ui.ttsState === "loading" ? "" : "hidden"}>${ICO.x}<span>${esc(L("stop_voice"))}</span></button>
-        <button class="mini-pill" data-act="toggle-wispr" aria-pressed="${ui.wisprAutoSend}">${ICO.bolt}<span>${esc(L("auto_send"))}</span></button>
-        <button class="mini-pill" data-act="demo-script">${esc(L("demo_script"))}</button>
-      </div>
+      <button id="stop-voice-btn" class="mini-pill stop" data-act="stop-voice" ${ui.speaking || ui.ttsState === "loading" ? "" : "hidden"}>${ICO.x}<span>${esc(L("stop_voice"))}</span></button>
     </div>
-    ${ui.view.name === "home" ? `<div id="home-bar-slot" class="home-bar-slot" aria-hidden="true"></div>` : ""}
+    ${ui.view.name === "home" && ui.typeOpen ? `<div id="home-bar-slot" class="home-bar-slot" aria-hidden="true"></div>` : ""}
     ${lastYou ? `<div class="you-strip"><span class="you-tag">${esc(L("you_said"))}</span><span class="you-text">${esc(lastYou.text)}</span></div>` : ""}
     ${pendingCard(s)}
     ${notice()}
-    ${promptChips()}
+    ${quiet ? "" : promptChips()}
+    <button class="icon-btn type-toggle" data-act="type-toggle" aria-expanded="${ui.typeOpen}" aria-label="${esc(L("type_toggle"))}">⌨</button>
   </div>`;
 }
 
 function sideNav(active: View["name"]): string {
   const navItems: [View["name"], LabelKey, string][] = [
     ["home", "back_home", ICO.home],
-    ["talk", "talk_title", ICO.volOn],
     ["khata", "btn_khata", ICO.khata],
     ["bills", "btn_bill", ICO.bill],
     ["today", "btn_today", ICO.chart],
@@ -1296,15 +1311,16 @@ function homeView(s: Session): string {
         </div>
         ${owed}
       </div>
-
-      <div class="quick-nav">
-        <button class="nav-tile" data-act="go" data-to="khata">${ICO.khata}<span>${esc(L("btn_khata"))}</span></button>
-        <button class="nav-tile" data-act="go" data-to="bills">${ICO.bill}<span>${esc(L("btn_bill"))}</span></button>
-        <button class="nav-tile" data-act="go" data-to="today">${ICO.chart}<span>${esc(L("btn_today"))}</span></button>
-        <button class="nav-tile" data-act="go" data-to="setup">${ICO.gear}<span>${esc(L("btn_setup"))}</span></button>
-      </div>
     </div>
   </section>`;
+}
+
+/** K26 §1: the quiet browse strip under the topbar. Text tabs only, so it works without voice. */
+const TAB_LABEL: Record<BrowseTab, LabelKey> = { khata: "btn_khata", bills: "btn_bill", today: "btn_today" };
+function browseStrip(view: View["name"]): string {
+  const active = activeBrowseTab(view);
+  const tabs = BROWSE_TABS.map((t) => `<button class="browse-tab${active === t ? " is-active" : ""}" data-act="go" data-to="${t}"${active === t ? ` aria-current="page"` : ""}>${esc(L(TAB_LABEL[t]))}</button>`).join("");
+  return `<nav class="browse-strip" aria-label="${esc(L("btn_khata"))}">${tabs}</nav>`;
 }
 
 function talkView(s: Session): string {
@@ -1805,6 +1821,14 @@ function setupView(s: Session | null): string {
   const opt = (v: TaxStatus, k: LabelKey) => `<option value="${v}"${status === v ? " selected" : ""}>${esc(L(k))}</option>`;
   return `<section class="setup-shell enter">
     ${notice()}
+    <section class="voice-settings" aria-label="${esc(L("voice_settings"))}">
+      <h2 class="setup-heading">${esc(L("voice_settings"))}</h2>
+      <div class="voice-actions">
+        <button type="button" class="mini-pill" data-act="toggle-voice" aria-pressed="${ui.voiceOut}">${ui.voiceOut ? ICO.volOn : ICO.volOff}<span>${esc(ui.voiceOut ? L("voice_on") : L("voice_off"))}</span></button>
+        <button type="button" class="mini-pill" data-act="toggle-wispr" aria-pressed="${ui.wisprAutoSend}">${ICO.bolt}<span>${esc(L("auto_send"))}</span></button>
+        <button type="button" class="mini-pill" data-act="demo-script">${esc(L("demo_script"))}</button>
+      </div>
+    </section>
     <form data-form="setup" class="panel-stack">
       <div class="voice-hero">
         <h2 class="setup-heading">${esc(L("setup_title"))}</h2>
@@ -1898,6 +1922,7 @@ function render(): void {
     ${hasRail ? sideNav(cur.name) : ""}
     <div class="main-col">
       ${header(title, back)}
+      ${s ? browseStrip(cur.name) : ""}
       ${body}
       ${siteFooter()}
     </div>
@@ -1940,6 +1965,9 @@ document.addEventListener("click", (e) => {
       render();
       break;
     }
+    case "type-toggle":
+      if (ui.typeOpen) { ui.typeOpen = false; renderBar(); } else focusBar();
+      break;
     case "bar-close": ui.barOpen = false; renderBar(); break;
     case "bar-toggle": ui.barOpen = !ui.barOpen; renderBar(); break;
     case "toggle-voice": {
@@ -2315,4 +2343,4 @@ render();
 void bootSync();
 // On a desktop, dictation (Wispr Flow) types into whatever field has focus, so the bar takes focus on open.
 // Not on phones: a focused field there would open the keyboard.
-if (saved.session && window.matchMedia("(pointer: fine)").matches) focusBar();
+if (saved.session && ui.view.name !== "home" && window.matchMedia("(pointer: fine)").matches) focusBar();
