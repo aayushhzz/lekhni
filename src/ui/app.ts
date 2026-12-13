@@ -29,6 +29,7 @@ import {
   prepareReminderDraft, presetSwitcherHtml, recordReminderEvent, reminderDraftModalHtml, type ReminderDraft,
 } from "./intelligence";
 import { BUSINESS_PRESETS } from "./presets";
+import { autoCloseSaved, collectionsCardHtml, prepareCollectionItem, shareCollectionReminder, shareNotice } from "./collectionsCard";
 import { aiInterpreterFromEnv } from "../intent/ai";
 import { ollamaTransport } from "../intent/ollama";
 
@@ -1444,6 +1445,8 @@ function homeView(s: Session): string {
     : `<ul class="ledger-list">${top.map((r) => `<li><button class="ledger-row" data-act="customer" data-id="${esc(r.customer.id)}"><span class="row-name">${esc(r.customer.name)}</span><span class="badge due">${esc(balanceText(r.balance))}</span></button></li>`).join("")}</ul>`;
   const today = daySummary(s.ledger, dayKeyOf(nowCtx()));
   const nowIso = nowCtx().now;
+  const closedReminders = autoCloseSaved(saved, nowIso); // K21 §3: paid_claimed closes on a later payment
+  if (closedReminders) { saved = closedReminders; persist(); }
   const snap = computeIntel(saved, nowIso);
   const advice = ui.advisor ?? snap?.fallbackAdvice ?? null;
   const bType = saved.businessType ?? "trader";
@@ -1466,6 +1469,7 @@ function homeView(s: Session): string {
       </div>
 
       ${snap ? briefingCardHtml(snap.briefing, s.lang) : ""}
+      ${snap ? collectionsCardHtml(saved, nowIso, s.lang) : ""}
       ${snap ? cashRadarHtml(saved, snap, ui.payableFormOpen) : ""}
       ${snap ? problemListHtml(snap.detection, snap.names, s.lang) : ""}
       ${snap ? demoStepsHtml({ salesPaise: snap.briefing.salesPaise, detection: snap.detection, names: snap.names, lang: s.lang }) : ""}
@@ -2525,6 +2529,29 @@ document.addEventListener("click", (e) => {
         saved = { ...saved, reminders: remState };
         persist();
       }
+      break;
+    }
+    case "collections-prepare": {
+      // K21 §1 A2: the owner's first tap. Queues and approves one reminder; nothing is sent here.
+      const nextReminders = prepareCollectionItem(localActor(), saved, id, nowCtx().now);
+      if (nextReminders) { saved = { ...saved, reminders: nextReminders }; persist(); }
+      render();
+      break;
+    }
+    case "collections-share": {
+      // K21 §1 A2: the owner's second tap. The share sheet opens inside this click, the text leaves by the phone's share.
+      const nav = navigator;
+      void shareCollectionReminder(localActor(), saved, el.dataset.rem ?? "", nowCtx().now, {
+        share: typeof nav.share === "function" ? (d) => nav.share(d) : undefined,
+        copy: (t) => nav.clipboard.writeText(t),
+      }).then((out) => {
+        if (!out) return;
+        saved = { ...saved, reminders: out.state };
+        persist();
+        const notice = shareNotice(out.result);
+        if (notice) say(notice.text, notice.type);
+        render();
+      });
       break;
     }
     default: break;
