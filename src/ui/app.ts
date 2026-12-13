@@ -69,8 +69,9 @@ import devanagariFontUrl from "../pdf/fonts/NotoSansDevanagari_400Regular.ttf?ur
 import {
   billDocumentFor, billText, ctxAt, daySummary, dayKeyOf, hasTaxNotSet, loadSaved, newId, owedRows,
   parseRupeesToPaise, parseTaxPercent, regimeOf,
-  saveState, STARTER_ITEMS, startSession, type BusinessType, type Profile, type Saved,
+  saveState, startSession, type BusinessType, type Profile, type Saved,
 } from "./state";
+import { DEFAULT_BUSINESS_TYPE, PRESET_CHOICES, starterItemsFor } from "../onboarding/presetChoice";
 import { itemsFromImport, parseImportFile, type ImportPreview } from "./inventory";
 
 type View =
@@ -111,6 +112,7 @@ interface Ui {
   aiConfig: AiConfig;
   ttsConfig: TtsConfig;
   onbStep: 1 | 2 | 3;
+  onbPreset: BusinessType; // K27: the preset picked on onboarding step 1; saved with the shop on first save
   wisprAutoSend: boolean;
   barOpen: boolean; // the agent bar's reply overlay (agentBar.ts)
   typeOpen: boolean; // K26: the [⌨] text box on the Voice Stage (Home); the bar stays hidden until it is opened
@@ -252,6 +254,7 @@ const ui: Ui = {
   aiConfig: readAiConfig(),
   ttsConfig: readTtsConfig(),
   onbStep: 1,
+  onbPreset: DEFAULT_BUSINESS_TYPE,
   wisprAutoSend: readWisprAutoSend(),
   barOpen: false,
   typeOpen: false,
@@ -1018,7 +1021,8 @@ function saveSetup(form: HTMLFormElement): void {
   const session: Session = saved.session
     ? { ...saved.session, shop, items: finalItems }
     : startSession(shop, finalItems, ui.lang);
-  saved = { session, profile };
+  // K27: the preset picked in onboarding is saved with the shop; an existing shop keeps its type.
+  saved = { session, profile, businessType: saved.session ? saved.businessType : ui.onbPreset };
   say(L("saved_ok"));
   ui.view = { name: "home" };
   persist();
@@ -1938,6 +1942,11 @@ function onboardingWizardView(): string {
     stepCard = `<div class="onb-card enter">
       <h2 class="setup-heading">${esc(L("onb_q1"))}</h2>
       <p class="setup-sub">${esc(L("setup_subtitle"))}</p>
+      <p class="hint-note" id="onb-preset-label">${esc(L("preset_pick"))}</p>
+      <div class="onb-lang-grid" role="group" aria-labelledby="onb-preset-label" style="grid-template-columns:1fr">
+        ${PRESET_CHOICES.map((p) =>
+          `<button type="button" class="onb-lang-card" data-act="onb-preset" data-preset="${p.id}" aria-pressed="${p.id === ui.onbPreset}"><span>${esc(p.badge)}</span><small>${esc(p.subtitle)}</small></button>`).join("")}
+      </div>
       <label class="sr" for="onb-shop">${esc(L("shop_name"))}</label>
       <input id="onb-shop" class="onb-input-lg" name="shop_name" required autofocus placeholder="e.g. Sharma Kirana Store" value="${esc(d.shopName)}">
       <button type="button" class="btn-secondary" data-act="onb-demo-shop">${ICO.bolt}<span>${esc(L("onb_demo_shop"))}</span></button>
@@ -2277,7 +2286,8 @@ document.addEventListener("click", (e) => {
       const form = el.closest("form");
       if (form) readSetupForm(form as HTMLFormElement);
       const existing = new Set(ui.setupRows.map((r) => r.name.toLowerCase()));
-      const starter = BUSINESS_PRESETS[saved.businessType ?? "trader"]?.items ?? STARTER_ITEMS;
+      // K27: a new shop takes the preset picked in onboarding; an existing shop keeps its saved type.
+      const starter = starterItemsFor(saved.session ? saved.businessType ?? DEFAULT_BUSINESS_TYPE : ui.onbPreset);
       for (const it of starter) {
         if (!existing.has(it.name.toLowerCase())) ui.setupRows.push(itemToRow(it));
       }
@@ -2327,14 +2337,19 @@ document.addEventListener("click", (e) => {
       render();
       break;
     }
+    case "onb-preset": {
+      const p = el.dataset.preset as BusinessType | undefined;
+      if (p === "trader" || p === "service" || p === "retail") { ui.onbPreset = p; render(); }
+      break;
+    }
     case "onb-demo-shop": {
-      ui.setupDraft.shopName = "Sharma Kirana Store";
+      ui.setupDraft.shopName = BUSINESS_PRESETS[ui.onbPreset].profile.name;
       ui.notices.clear();
       render();
       break;
     }
     case "onb-demo-full": {
-      loadFullDemo();
+      loadFullDemo(saved.session ? undefined : ui.onbPreset);
       break;
     }
     case "demo-script": {

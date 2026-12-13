@@ -127,6 +127,7 @@ export const LABELS = {
   onb_demo_full: { hi: "पूरा डेमो खोलें (खाता + AI)", hinglish: "Poora demo kholein (Accounts + AI)", en: "Open full SMB demo" },
   onb_test_voice: { hi: "आवाज़ टेस्ट करें", hinglish: "Awaaz test karein", en: "Test voice" },
   stop_voice: { hi: "रोकें", hinglish: "Stop", en: "Stop" },
+  preset_pick: { hi: "व्यापार का प्रकार चुनें", hinglish: "Business ka prakar chunein", en: "Pick your business type" },
   orb_tap_to_speak: { hi: "बोलने के लिए दबाएं", hinglish: "Bolne ke liye dabayein", en: "Tap to speak" },
   orb_listening: { hi: "सुन रहा हूँ", hinglish: "Sun raha hoon", en: "Listening" },
   orb_understanding: { hi: "समझ रहा हूँ", hinglish: "Samajh raha hoon", en: "Understanding" },
