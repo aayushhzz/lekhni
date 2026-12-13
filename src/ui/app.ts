@@ -39,6 +39,7 @@ import { VoiceInput } from "../voice/service";
 import { openLocalStore, startSyncHook, type SyncHook } from "../sync/hook";
 import { httpTransport, type SyncConfig } from "../sync/httpTransport";
 import type { OwnerStatus } from "../sync/status";
+import { backupDue } from "../sync/backup";
 import type { SyncState } from "../sync/engine";
 import { syncChipText } from "./syncChip";
 import { DailyCostCap } from "../voice/cap";
@@ -255,8 +256,11 @@ function chipText(): string {
 
 function syncChipHtml(): string {
   const chip = `<span class="badge ${syncStatus ? TONE[syncStatus.tone] : "zero"}" id="sync-chip" role="status">${esc(chipText())}</span>`;
+  // K09 §4: without persistent storage, the owner is warned and asked for a backup once a week.
+  const due = !storageKept && backupDue(lastBackupMs(), Date.now());
   const warn = storageKept ? "" : ` <span class="badge due">${esc(L("storage_warn"))}</span>`;
-  return `<span class="sync-line">${chip}${warn}</span>`;
+  const prompt = due ? ` <button class="link-btn" type="button" data-act="backup">${esc(L("backup_due"))}</button>` : "";
+  return `<span class="sync-line">${chip}${warn}${prompt}</span>`;
 }
 
 function paintSync(): void {
@@ -281,6 +285,13 @@ async function bootSync(): Promise<void> {
   } catch { /* why: this browser has no speech API, so there is nothing to warn about */ }
 }
 
+const BACKUP_KEY = "lekhni.backupAt";
+function lastBackupMs(): number | null {
+  const raw = storage()?.getItem(BACKUP_KEY);
+  const v = raw ? Number(raw) : NaN;
+  return Number.isFinite(v) ? v : null;
+}
+
 /** K09 §4: the whole saved state as a JSON file the owner keeps. */
 function downloadBackup(): void {
   const body = JSON.stringify({ app: "lekhni", version: 1, exportedAt: nowCtx().now, data: saved }, null, 2);
@@ -292,6 +303,8 @@ function downloadBackup(): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try { storage()?.setItem(BACKUP_KEY, String(Date.now())); } catch { /* why: storage may be blocked; the prompt then returns next visit */ }
+  render();
 }
 function writeDraft(text: string): void {
   try { storage()?.setItem(DRAFT_KEY, text); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
