@@ -76,6 +76,22 @@ describe("sessions (K10 §1)", () => {
     expect(() => resolveSession(s.state, s.owner.token, NOW + SESSION_MS)).toThrow(/session expired/);
   });
 
+  it("'naya phone' signs out the member's old device; without it both devices stay in", async () => {
+    const provider = new FakeOtpProvider();
+    const first = await signIn(emptyAuth(), OWNER_PHONE, makeCtx(NOW), provider);
+    const r1 = await requestCode(first.state, OWNER_PHONE, makeCtx(NOW), provider);
+    const both = verifyCode(r1.state, r1.challengeId, "123456", makeCtx(NOW));
+    if (!both.ok) throw new Error("sign-in refused");
+    expect(resolveSession(both.state, first.token, NOW).member.phone).toBe("+919876543210");
+
+    const r2 = await requestCode(both.state, OWNER_PHONE, makeCtx(NOW), provider);
+    const takeOver = verifyCode(r2.state, r2.challengeId, "123456", makeCtx(NOW), true);
+    if (!takeOver.ok) throw new Error("sign-in refused");
+    expect(() => resolveSession(takeOver.state, first.token, NOW)).toThrow(/signed out/);
+    expect(() => resolveSession(takeOver.state, both.token, NOW)).toThrow(/signed out/);
+    expect(resolveSession(takeOver.state, takeOver.token, NOW).member.phone).toBe("+919876543210");
+  });
+
   it("a signed-out device's token stops working", async () => {
     const s = await setupShop(NOW);
     const after = signOut(s.state, s.counter.token);
