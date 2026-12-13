@@ -178,7 +178,7 @@ function readDraft(): string {
 }
 function readContinuous(): boolean {
   try {
-    return storage()?.getItem(CONTINUOUS_KEY) !== "0";
+    return storage()?.getItem(CONTINUOUS_KEY) === "1"; // off by default: push-to-talk
   } catch {
     /* why: storage may be blocked; the default stays on for this visit */
     return true;
@@ -827,6 +827,7 @@ function applyBarResult(r: BarResult, clean: string): void {
 // The mic also sends at each 5 s pause, and closes after 60 s with no text (rules in src/voice/listenController.ts).
 interface MicRun {
   ctl: ListenController;
+  manual: boolean; // push-to-talk: one tap starts, the next tap sends everything said
   capture: MicCapture;
   timer: number;
   queue: Promise<void>;
@@ -896,26 +897,34 @@ async function listen(): Promise<void> {
   }
   const run: MicRun = {
     ctl: new ListenController(Date.now()), capture, timer: 0, queue: Promise.resolve(), lang: s.lang, shopId: s.shop.id,
+    manual: !ui.continuous,
   };
   run.timer = window.setInterval(() => micTick(run), 250);
   micRun = run;
   micStarting = false;
   voiceDispatch({ type: "mic_ready" });
-  say(voiceReply(s.lang, "listening"));
+  say(run.manual ? manualHint(s.lang) : voiceReply(s.lang, "listening"));
   render();
+}
+
+/** Push-to-talk: the mic waits for the whole thought. The next tap on the mic sends it. */
+function manualHint(lang: Lang): string {
+  return lang === "en" ? "Listening. Tap the mic when you finish."
+    : lang === "hi" ? "सुन रहा हूँ। खत्म होने पर माइक दबाएँ।"
+    : "Sun raha hoon. Khatam hone par mic dabayein.";
 }
 
 function onMicLevel(run: MicRun, rms: number): void {
   // Drop mic audio while the assistant itself is speaking so TTS playback doesn't trigger a self-echo loop.
   if (ui.speaking || ui.ttsState === "loading") { run.capture.take(); return; }
   const a = run.ctl.level(rms, Date.now());
-  if (a?.kind === "segment") queueSegment(run);
+  if (a?.kind === "segment" && !run.manual) queueSegment(run); // push-to-talk waits for the tap
 }
 
 function micTick(run: MicRun): void {
   const a = run.ctl.tick(Date.now());
   if (!a) return;
-  if (a.kind === "segment") queueSegment(run);
+  if (a.kind === "segment") { if (!run.manual) queueSegment(run); }
   else endMic("idle");
 }
 
@@ -2667,7 +2676,13 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   // Wispr Flow idle keystroke capture on any page, without stealing focus from forms.
-  if (shouldCaptureIdleKey(e.target, e.key, e.metaKey || e.ctrlKey)) focusBar();
+  if (shouldCaptureIdleKey(e.target, e.key, e.metaKey || e.ctrlKey)) {
+    // Wispr Flow and typing land in the agent box. The first character is kept, not lost while the sheet opens.
+    const printable = e.key.length === 1 && !e.metaKey && !e.ctrlKey;
+    focusBar();
+    const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
+    if (printable && box) { e.preventDefault(); box.value += e.key; ui.draft = box.value; writeDraft(ui.draft); }
+  }
 });
 
 // Wispr Flow idle paste capture on any page (e.g. Cmd+V injection when focus is outside a form field).
