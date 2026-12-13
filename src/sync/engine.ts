@@ -62,6 +62,8 @@ export interface EngineOptions {
   transport: Transport;
   now: () => number;
   batchSize?: number;
+  /** K17 §3.3: only rows the current ledger still has count as pending. Rows are never removed by this. */
+  isCurrent?: (row: OutboxRow) => boolean;
 }
 
 export class SyncEngine {
@@ -88,7 +90,7 @@ export class SyncEngine {
   async syncOnce(): Promise<SyncState> {
     for (;;) {
       const rows = await this.opts.store.getAll<OutboxRow>("outbox");
-      this.state = { ...this.state, pending: rows.length };
+      this.state = { ...this.state, pending: this.countCurrent(rows) };
       if (rows.length === 0) {
         this.state = { status: "idle", pending: 0, lastError: null, retryAt: null };
         return this.current();
@@ -134,6 +136,11 @@ export class SyncEngine {
     return ops.length;
   }
 
+  // shortcut: a row whose record the ledger no longer has (storage cleared) is still sent, but not counted as pending.
+  private countCurrent(rows: OutboxRow[]): number {
+    return this.opts.isCurrent ? rows.filter(this.opts.isCurrent).length : rows.length;
+  }
+
   private async fail(rows: OutboxRow[], e: unknown): Promise<void> {
     const offline = e instanceof NetworkError;
     const message = e instanceof ServerError ? `server ${e.status}` : offline ? "offline" : "sync failed";
@@ -142,7 +149,7 @@ export class SyncEngine {
     const attempts = bumped[0].attempts;
     this.state = {
       status: offline ? "offline" : "error",
-      pending: (await this.opts.store.getAll("outbox")).length,
+      pending: this.countCurrent(await this.opts.store.getAll<OutboxRow>("outbox")),
       lastError: message,
       retryAt: this.opts.now() + backoffMs(attempts),
     };

@@ -384,6 +384,9 @@ function answerPending(s: Session, cmd: Command, text: string, ctx: Ctx): Step {
         const s2: Session = { ...clear, items: [...s.items, item] };
         return prefix(runSale(s2, p.draft, ctx), t(lang, "item_added", { item: item.name }));
       }
+      // K17 §4.1: a tap on a similar item picks it from the shop's table; nothing is added.
+      const picked = s.items.find((it) => it.name.toLowerCase() === text.trim().toLowerCase());
+      if (picked) return runSale(clear, { ...p.draft, itemName: picked.name }, ctx);
       if (isCancel) return cancel();
       return reprompt();
     }

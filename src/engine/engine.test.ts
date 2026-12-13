@@ -192,4 +192,17 @@ describe("a turn that leaves a question open is re-timed (S5 clock)", () => {
     expect(t2.reply).toContain("Ramesh Yadav");
     expect(t2.reply).toContain("udhaar");
   });
+
+  it("an unknown item asks to add it; a tap on a shop item picks that item instead, and nothing is added", () => {
+    const c = ctxFactory("2026-11-29T10:00:00+05:30");
+    const ramesh: Customer = { id: "c-ramesh", name: "Ramesh Yadav", phoneLast4: null, lastVisit: null };
+    const s = newSession(shop, [ramesh], items, "hinglish");
+    const asked = handle(s, "Ramesh ko 2 kg kaju 500 rupaye udhaar", c.at("2026-11-29T10:00:00+05:30"));
+    expect(asked.session.pending?.kind).toBe("new_item");
+    const picked = handle(asked.session, "atta", c.at("2026-11-29T10:01:00+05:30"));
+    expect(picked.outcome).toBe("readback");
+    expect(picked.session.pending?.kind).toBe("confirm");
+    expect(picked.session.items).toEqual(items);
+    expect(picked.session.ledger.entries.length).toBe(0);
+  });
 });

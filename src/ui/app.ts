@@ -6,7 +6,7 @@ import { buildMessage } from "../share/messages";
 import { shareText } from "../share/textShare";
 import { addCustomerOutcome, daysSinceLastPayment, khataFilter, phoneOf, removePhoneFromRecords, renameOutcome, runningBalances, savePhoneOutcome, upsertRecord, statementLines, withLedgerVisit, type KhataChip } from "./customerRules";
 import { NoticeQueue, INFO_FADE_MS, type NoticeType } from "./notices";
-import { pendingExpired } from "./pendingActions";
+import { pendingExpired, similarItemNames } from "./pendingActions";
 import { billActionGroups } from "./billActions";
 import type { Actor } from "../auth/writes";
 import { whatsAppLink } from "../share/whatsapp";
@@ -292,6 +292,13 @@ function readSyncConfig(): SyncConfig | null {
 }
 
 let syncRaw: Pick<SyncState, "status" | "pending"> | null = null;
+
+/** K17 §3.3: "table/recordId" for every record the current ledger holds. Read at each sync, so a cleared ledger counts zero. */
+function currentRecordKeys(): Set<string> {
+  const keys = new Set(stateRecords(saved).map((r) => `${r.table}/${r.recordId}`));
+  for (const e of saved.session?.ledger.entries ?? []) keys.add(`entries/${e.id}`);
+  return keys;
+}
 function chipText(): string {
   return syncStatus && syncRaw ? syncChipText(currentLang(), syncRaw, syncStatus.text) : "";
 }
@@ -318,6 +325,7 @@ async function bootSync(): Promise<void> {
     store: await openLocalStore(),
     transport: cfg ? httpTransport(cfg) : undefined,
     onStatus: (st, raw) => { syncStatus = st; syncRaw = raw; paintSync(); },
+    isCurrent: (row) => currentRecordKeys().has(`${row.table}/${row.recordId}`),
   });
   // K09 §3, §6: a new device takes the shop's data from the server; a device with a session takes entries it lacks.
   const pulled = await syncHook.pull();
@@ -1225,7 +1233,20 @@ function pendingCard(s: Session): string {
       <button class="link-btn" data-act="quick" data-text="cancel">${esc(L("cancel_action"))}</button>
     </div>`;
   }
-  if (p.kind === "new_customer" || p.kind === "new_item") {
+  if (p.kind === "new_item") {
+    const similar = similarItemNames(p.draft.itemName, s.items)
+      .map((name) => `<button class="pick-btn" data-act="quick" data-text="${esc(name)}"><strong>${esc(name)}</strong></button>`).join("");
+    return `<div class="action-card enter">
+      <p class="action-prompt">${esc(p.prompt)}</p>
+      ${similar ? `<div class="pick-list">${similar}</div>` : ""}
+      <div class="pair">
+        <button class="btn-confirm yes" data-act="yes">${ICO.check}<span>${esc(L("haan"))}</span></button>
+        <button class="btn-confirm no" data-act="no">${ICO.x}<span>${esc(L("nahi"))}</span></button>
+      </div>
+      <button class="link-btn" data-act="quick" data-text="cancel">${esc(L("cancel_action"))}</button>
+    </div>`;
+  }
+  if (p.kind === "new_customer") {
     return `<div class="action-card enter">
       <p class="action-prompt">${esc(p.prompt)}</p>
       <div class="pair">
