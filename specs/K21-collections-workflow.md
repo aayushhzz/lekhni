@@ -27,6 +27,7 @@ queued → skipped | snoozed(until) | do_not_remind
 - `paid_claimed` closes only when a real payment entry appears on the ledger for that customer after the reminder, or the owner closes it manually with a reason. It is not proof of payment.
 - `no_response` is set after `followUpDays` (default 5) from `shared`, and re-enters the queue per §2 gap rules.
 - Per customer: at most 1 open reminder, at most `maxPerMonth` (default 3) shared.
+- Build notes (K21 build): `do_not_remind` is reachable from any open state, because a customer may say stop after a reminder was shared (§6). `no_response` is followed by `closed` (reason `no_response`), and the customer's next reminder is one level up, on the gap rules. Approved reminders are dropped and closed (`paid_before_share`, `consent_or_customer_removed`) when the balance is zero or consent is gone at share time. Sharing uses the K17 text share path (`src/share/textShare.ts`), not a new one. Not built here: the briefing UI, the weekly reporting line (§7), and the automatic close of `paid_claimed` on a later payment.
 
 ## 4. Tone ladder (fixed templates, no free generation of amounts)
 - Level 1 friendly, level 2 plain, level 3 firm but polite. Level goes up one step per `no_response`, capped at 3.
