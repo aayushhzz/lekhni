@@ -20,22 +20,27 @@ export function newSession(shop: Shop, customers: Customer[], items: Item[], lan
   return { lang, shop, customers, items, ledger: { entries: [], bills: [] }, pending: null };
 }
 
-/** One utterance. An open question older than 10 minutes is dropped, not answered (S5). */
 /** Pending kinds where a yes-word means "go ahead" (K05 §4). Other kinds keep their own answers. */
 const APPROVABLE = new Set<Pending["kind"]>(["confirm", "new_customer", "new_item", "ask_unit"]);
 
+/** An open question older than 10 minutes is expired: it is dropped and never saved (S5). */
+const isExpired = (s: Session, ctx: Ctx): boolean => s.pending !== null && ctx.nowMs - s.pending.asOfMs > TEN_MINUTES_MS;
+
 export function handle(prev: Session, utterance: string, ctx: Ctx): Turn {
   // The approval gate runs before the parser: "likh do" must not read "do" as the number 2 (K05 §4).
-  const approval = prev.pending !== null && APPROVABLE.has(prev.pending.kind) && isApproval(utterance);
+  // An expired question is not answered by a yes-word (S5), so the gate stays shut for it.
+  const approval = !isExpired(prev, ctx) && prev.pending !== null && APPROVABLE.has(prev.pending.kind) && isApproval(utterance);
   const cmd: Command = approval ? { intent: "yes" } : parse(utterance);
   return handleCommand(prev, cmd, utterance, ctx);
 }
 
 /** The same turn for a command already chosen by the intent gate (query synonyms). Money still reads back here. */
 export function handleCommand(prev: Session, cmd: Command, utterance: string, ctx: Ctx): Turn {
-  if (prev.pending && ctx.nowMs - prev.pending.asOfMs > TEN_MINUTES_MS) {
-    const s = { ...prev, pending: null };
-    return { ...stay(s, t(s.lang, "expired"), "expired"), intent: cmd.intent, expiredPending: true };
+  if (isExpired(prev, ctx)) {
+    // S5: the expired question is dropped, not saved. The shopkeeper is told what was not saved, and the new
+    // utterance is handled as a fresh turn (K05 §1 step 1), so a sale said now is not lost.
+    const next = handleCommand({ ...prev, pending: null }, cmd, utterance, ctx);
+    return { ...next, reply: `${t(prev.lang, "expired", { prompt: prev.pending!.prompt })} ${next.reply}`, intent: cmd.intent, expiredPending: true };
   }
   const s0: Session = { ...prev, lang: detectLang(utterance) ?? prev.lang };
   let step = s0.pending ? answerPending(s0, cmd, utterance, ctx) : fresh(s0, cmd, ctx);

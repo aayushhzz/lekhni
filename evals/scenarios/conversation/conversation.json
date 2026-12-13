@@ -94,7 +94,18 @@
     "turns": [
       { "at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar", "expect": { "outcome": "readback", "pending": "confirm" } },
       { "at": "2026-11-29T10:11:00+05:30", "utterance": "haan",
-        "expect": { "outcome": "expired", "entries": 0, "pending": null } }
+        "expect": { "outcome": "clarify", "reply": ["Save nahi hua", "₹120"], "entries": 0, "pending": null } }
+    ]
+  },
+  {
+    "id": "expired_question_then_new_sale_is_recorded",
+    "turns": [
+      { "at": "2026-11-29T10:00:00+05:30", "utterance": "Priya ko 2 kilo atta, udhaar",
+        "expect": { "outcome": "asked", "pending": "ask_amount", "entries": 0 } },
+      { "at": "2026-11-29T10:40:00+05:30", "utterance": "Sharma ji ko 1 kilo cheeni, 150 rupaye, udhaar",
+        "expect": { "outcome": "readback", "reply": ["Save nahi hua", "atta", "Sharma", "₹150"], "readbackTotal": 15000, "pending": "confirm", "entries": 0 } },
+      { "at": "2026-11-29T10:40:05+05:30", "utterance": "haan",
+        "expect": { "outcome": "saved", "entries": 1, "bills": 1, "pending": null, "balance": { "customer": "Sharma", "paise": 15000 } } }
     ]
   },
   {

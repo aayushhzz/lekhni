@@ -94,8 +94,10 @@ describe("Conversation pending-question state machine regressions", () => {
     expect(t2.outcome).toBe("asked");
     // At +11 min from original readback, pending write expires and is NOT saved
     const t3 = handle(t2.session, "haan", ctxAt("2026-11-29T10:11:00+05:30"));
-    expect(t3.outcome).toBe("expired");
+    // S5: the expired write is not saved. "haan" with nothing open is a clarify, not an approval.
+    expect(t3.outcome).toBe("clarify");
     expect(t3.expiredPending).toBe(true);
+    expect(t3.reply).toContain("Save nahi hua");
     expect(t3.session.ledger.entries).toHaveLength(0);
     expect(checkTurn(t2.session, t3)).toEqual([]);
   });
