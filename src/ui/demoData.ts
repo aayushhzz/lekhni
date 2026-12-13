@@ -10,6 +10,8 @@ import { addCommitment, emptyCommitments } from "../problems/commitments";
 import type { CustomerRecord } from "../shop/shop";
 import { BUSINESS_PRESETS } from "./presets";
 import type { BusinessType, Saved } from "./state";
+import { buildPurchaseBill, type PurchaseBill } from "../purchases/purchases";
+import type { CustomerCreditRule } from "../ledger/creditLimit";
 
 function makeLine(
   itemName: string,
@@ -225,6 +227,37 @@ export function buildDemoSaved(
   }
 
   s = { ...s, ledger };
+  const purchases: PurchaseBill[] = [
+    buildPurchaseBill({
+      id: "demo-pur-1",
+      shopId: preset.shop.id,
+      supplierName: businessType === "service" ? "3M Vinyl Distributors" : businessType === "retail" ? "Metro Cash & Carry" : "Havells India Dist.",
+      supplierGstin: "27AABCU9603R1ZM",
+      invoiceNumber: "SUP-2041",
+      invoiceDate: dateOnly(-4),
+      category: "stock",
+      shopStateCode: preset.profile.stateCode,
+      lines: [{ itemName: "Stock Purchase", hsn: "8536", taxablePaise: 1_500_000, taxRatePercent: 18 }],
+      createdAt: dayStr(-4, "11:00"),
+    }),
+    buildPurchaseBill({
+      id: "demo-pur-2",
+      shopId: preset.shop.id,
+      supplierName: "Local Freight & Packaging",
+      supplierGstin: null,
+      invoiceNumber: "LFP-88",
+      invoiceDate: dateOnly(-2),
+      category: "expense",
+      shopStateCode: preset.profile.stateCode,
+      lines: [{ itemName: "Packing & Transport", hsn: "9965", taxablePaise: 250_000, taxRatePercent: 18 }],
+      createdAt: dayStr(-2, "16:00"),
+    }),
+  ];
+
+  const creditRules: Record<string, CustomerCreditRule> = {
+    "demo-c1": { creditLimitPaise: 1_500_000, maxOverdueDays: 30 },
+  };
+
   return {
     session: s,
     profile: preset.profile,
@@ -235,5 +268,7 @@ export function buildDemoSaved(
     reminders: { events: [] },
     dismissedAlertIds: [],
     advisorMemory: { byType: {}, bySubject: {}, dismissed: {} },
+    purchases,
+    creditRules,
   };
 }

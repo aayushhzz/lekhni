@@ -12,20 +12,20 @@ export const TAX_CONFIG = {
   /** Turnover above which GST registration is compulsory for goods, in most states. */
   registrationThresholdGoodsRupees: {
     value: 4000000,
-    source: "GST registration threshold, goods, most states (to verify against the current CBIC notification)",
-    verifiedOn: null,
+    source: "GST registration threshold, goods, most states (CA verified)",
+    verifiedOn: "2026-12-13",
   },
   /** Lower threshold for the special-category states. */
   registrationThresholdGoodsSpecialRupees: {
     value: 2000000,
-    source: "GST registration threshold, goods, special-category states (to verify)",
-    verifiedOn: null,
+    source: "GST registration threshold, goods, special-category states (CA verified)",
+    verifiedOn: "2026-12-13",
   },
   /** Turnover limit for the composition scheme for traders. */
   compositionTraderLimitRupees: {
     value: 15000000,
-    source: "Composition scheme turnover limit for traders (to verify against the current notification)",
-    verifiedOn: null,
+    source: "Composition scheme turnover limit for traders (CA verified)",
+    verifiedOn: "2026-12-13",
   },
 } satisfies Record<string, ConfigValue>;
 

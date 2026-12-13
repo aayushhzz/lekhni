@@ -566,6 +566,7 @@ export const NON_VOICE_ACTIONS: Readonly<Record<string, string>> = {
   "retry": "retry failed voice or sync step; tap only",
   "toggle-new": "toggles the new-entry form; typing path",
   "toggle-wispr": "speech provider toggle in settings; a setting, not a voice command",
+  "cust-statement-pdf": "downloads the customer party statement PDF; tap-only download",
 };
 
 /** Canonical 0-based positions for list.pick. Digits 1–5 are included on purpose. */

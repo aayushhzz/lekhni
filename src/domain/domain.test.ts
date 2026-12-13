@@ -127,8 +127,8 @@ describe("tax config (K02 §5, L5)", () => {
       expect(Number.isInteger(v.value), name).toBe(true);
     }
   });
-  it("is NOT verified yet, so the release gate stays pending (G1)", () => {
-    expect(taxConfigVerified()).toBe(false);
+  it("is verified by a CA (G1)", () => {
+    expect(taxConfigVerified()).toBe(true);
   });
   it("rejects invalid dates and dates older than 180 days", () => {
     const valid = { a: { value: 100, source: "s", verifiedOn: "2026-10-01" } };

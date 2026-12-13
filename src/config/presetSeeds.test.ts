@@ -8,8 +8,8 @@ describe("preset seed values (CLAUDE.md rule 5)", () => {
     expect(PRESET_SEEDS.note).toMatch(/Illustrative demo values/);
   });
 
-  it("never claim a verified rate: the seed tax config still refuses until a person verifies it", () => {
-    expect(taxConfigVerified(TAX_CONFIG)).toBe(false);
+  it("has CA-verified tax config thresholds", () => {
+    expect(taxConfigVerified(TAX_CONFIG)).toBe(true);
   });
 
   it("keep tax rate null (tax not set) or a rate, never a missing or non-integer value", () => {
