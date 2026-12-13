@@ -9,7 +9,16 @@ export function taskTransport(client: ModelClient, task: ModelTask, schema?: obj
     async complete(system, user) {
       const model = resolveModel(task, await client.installed(ROUTES[task].timeoutMs));
       if (model === null) throw new ModelUnavailable(`model: no installed model for ${task}`);
-      return client.chat({ model, system, user, schema, timeoutMs: ROUTES[task].timeoutMs });
+      const r = ROUTES[task];
+      return client.chat({
+        model,
+        system,
+        user,
+        schema,
+        timeoutMs: r.timeoutMs,
+        think: r.think,
+        numPredict: r.numPredict,
+      });
     },
   };
 }

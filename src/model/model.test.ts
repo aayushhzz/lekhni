@@ -1,5 +1,6 @@
 // Unit tests for the model layer. No test here reaches a network: ollamaClient gets a fake fetch, and every other test
 // uses fakeClient.
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import type { Bill } from "../ledger/types";
 import { gate } from "../intent/gate";
@@ -220,5 +221,52 @@ describe("meaning matching", () => {
   it("returns [] when the model is down or no embed model is installed", async () => {
     expect(await nearestByMeaning("x", ["y"], fakeClient({ down: true }))).toEqual([]);
     expect(await nearestByMeaning("x", ["y"], fakeClient({ installedList: ["qwen3:8b"] }))).toEqual([]);
+  });
+});
+
+describe("thinking and output limits per route (K28 §1)", () => {
+  it("reason thinks with a 700-token cap; intent does not think", () => {
+    expect(ROUTES.reason).toMatchObject({ model: "deepseek-r1:8b", fallback: "qwen3:8b", think: true, numPredict: 700 });
+    expect(ROUTES.intent).toMatchObject({ model: "qwen3:4b-instruct", fallback: "qwen3:8b", think: false });
+  });
+
+  it("taskTransport passes the route's think and numPredict to the client", async () => {
+    const seen: { think?: boolean; numPredict?: number; model: string }[] = [];
+    const c = fakeClient({
+      installedList: ["deepseek-r1:8b"],
+      reply: (req) => {
+        seen.push({ think: req.think, numPredict: req.numPredict, model: req.model });
+        return "{}";
+      },
+    });
+    await taskTransport(c, "reason").complete("s", "u");
+    expect(seen[0]).toEqual({ think: true, numPredict: 700, model: "deepseek-r1:8b" });
+  });
+});
+
+describe("TTS voice server health (K28 §3)", () => {
+  // Loads the server module in Python without binding a port. Skipped when python3 is missing.
+  const hasPython = (() => {
+    try {
+      execFileSync("python3", ["--version"], { stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  it.skipIf(!hasPython)("HEALTH_PAYLOAD reports ok, an engine name, and voices, with no network", () => {
+    const code = [
+      "import sys, json",
+      "sys.path.insert(0, 'scripts')",
+      "import tts_server as t",
+      "print(json.dumps(t.HEALTH_PAYLOAD))",
+    ].join("\n");
+    const out = execFileSync("python3", ["-c", code], { cwd: process.cwd(), encoding: "utf8" });
+    const h = JSON.parse(out) as { ok: boolean; engine: string; voices: { hi: string; en: string } };
+    expect(h.ok).toBe(true);
+    expect(["kokoro-82m", "edge-tts"]).toContain(h.engine);
+    expect(h.voices.hi).toMatch(/^(hf_alpha|hi-IN-SwaraNeural)$/);
+    expect(h.voices.en).toMatch(/^(af_heart|en-IN-NeerjaExpressiveNeural)$/);
   });
 });
