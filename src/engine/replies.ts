@@ -57,6 +57,16 @@ const EN = {
   owed_item: "{name} {balance}",
   pick_detail: "{i}) {name} (last visit {visit}, phone {phone})",
   nothing_pending: "Nothing to confirm yet. What should I record?",
+  briefing_no_activity: "No entries yesterday.",
+  briefing_sales: "Yesterday's sales: {total} ({count} bills).",
+  briefing_collected: "Collected: {total}.",
+  briefing_outstanding: "Total outstanding: {total}.",
+  briefing_top_owed: "Owes most: {list}.",
+  briefing_overdue: "Overdue ({days}+ days): {count} customers.",
+  briefing_flag_unconfirmed_pending: "{count} unconfirmed entries were dropped.",
+  briefing_flag_tax_not_set: "{count} items sold with no tax rate set.",
+  briefing_flag_bill_gap: "{count} bill numbers are missing this year.",
+  briefing_flag_sync_backlog: "{count} entries have waited over 24 hours to sync.",
 };
 
 const HINGLISH: Record<keyof typeof EN, string> = {
@@ -114,6 +124,16 @@ const HINGLISH: Record<keyof typeof EN, string> = {
   owed_item: "{name} {balance}",
   pick_detail: "{i}) {name} (aakhri visit {visit}, phone {phone})",
   nothing_pending: "Abhi kuch confirm karne ko nahi hai. Kya likhna hai?",
+  briefing_no_activity: "Kal koi entry nahi hui.",
+  briefing_sales: "Kal ki bikri: {total} ({count} bill).",
+  briefing_collected: "Wasooli: {total}.",
+  briefing_outstanding: "Kul baaki: {total}.",
+  briefing_top_owed: "Sabse zyada baaki: {list}.",
+  briefing_overdue: "Overdue ({days}+ din): {count} khate.",
+  briefing_flag_unconfirmed_pending: "{count} entry bina confirm ke hata di gayi.",
+  briefing_flag_tax_not_set: "{count} saman bina tax rate ke bike.",
+  briefing_flag_bill_gap: "Is saal {count} bill number chhoote hain.",
+  briefing_flag_sync_backlog: "{count} entry 24 ghante se sync ka intezaar kar rahi hain.",
 };
 
 const HI: Record<keyof typeof EN, string> = {
@@ -171,6 +191,16 @@ const HI: Record<keyof typeof EN, string> = {
   owed_item: "{name} {balance}",
   pick_detail: "{i}) {name} (आखिरी विज़िट {visit}, फ़ोन {phone})",
   nothing_pending: "अभी कुछ पक्का करने को नहीं है। क्या लिखना है?",
+  briefing_no_activity: "कल कोई एंट्री नहीं हुई।",
+  briefing_sales: "कल की बिक्री: {total} ({count} बिल)।",
+  briefing_collected: "वसूली: {total}।",
+  briefing_outstanding: "कुल बाकी: {total}।",
+  briefing_top_owed: "सबसे ज़्यादा बाकी: {list}।",
+  briefing_overdue: "पुराना बकाया ({days}+ दिन): {count} खाते।",
+  briefing_flag_unconfirmed_pending: "{count} एंट्री बिना पुष्टि के हटाई गई।",
+  briefing_flag_tax_not_set: "{count} सामान बिना टैक्स रेट के बिके।",
+  briefing_flag_bill_gap: "इस साल {count} बिल नंबर छूटे हैं।",
+  briefing_flag_sync_backlog: "{count} एंट्री 24 घंटे से सिंक का इंतज़ार कर रही हैं।",
 };
 
 export const REPLIES: Record<Lang, Record<keyof typeof EN, string>> = { hi: HI, hinglish: HINGLISH, en: EN };
