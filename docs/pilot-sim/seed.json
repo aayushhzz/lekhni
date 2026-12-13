@@ -1,5 +1,5 @@
 {
-  "_note": "SIMULATED, not a real pilot. Prices are public retail averages (see docs/pilot-sim/SOURCES.md, S1). Customers are invented. No real shop, customer or phone number. Item names are the spoken single-word forms; the multi-word probe is measured separately.",
+  "_note": "SIMULATED, not a real pilot. Prices are public retail averages (see docs/pilot-sim/SOURCES.md, S1). Customers are invented (40 in all; c39 and c40 share a name and are used only by the edge-case battery, mix:false). No real shop, customer or phone number. Item names are the spoken single-word forms; the multi-word probe is measured separately.",
   "shop": {
     "id": "sim-shop-1",
     "prefix": "SIM",
@@ -45,6 +45,90 @@
       "defaultPaise": null,
       "hsn": null,
       "pricePaiseSource": 13696
+    },
+    {
+      "name": "moong dal",
+      "aliases": [
+        "moong"
+      ],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 11562
+    },
+    {
+      "name": "masoor",
+      "aliases": [
+        "masur"
+      ],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 9020
+    },
+    {
+      "name": "urad",
+      "aliases": [],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 12693
+    },
+    {
+      "name": "cheeni",
+      "aliases": [
+        "sugar"
+      ],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 6141
+    },
+    {
+      "name": "namak",
+      "aliases": [
+        "salt"
+      ],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 2264
+    },
+    {
+      "name": "besan",
+      "aliases": [],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 10120
+    },
+    {
+      "name": "sarson tel",
+      "aliases": [
+        "mustard oil"
+      ],
+      "unit": "l",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 22489
+    },
+    {
+      "name": "moongphali tel",
+      "aliases": [
+        "groundnut oil"
+      ],
+      "unit": "l",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 21222
     }
   ],
   "multiWordProbe": {
@@ -135,6 +219,204 @@
       "name": "Lalit",
       "phone": "sim-phone-12",
       "consent": false
+    },
+    {
+      "id": "c13",
+      "code": "C13",
+      "name": "Sunil",
+      "phone": "sim-phone-13",
+      "consent": true
+    },
+    {
+      "id": "c14",
+      "code": "C14",
+      "name": "Meera",
+      "phone": "sim-phone-14",
+      "consent": true
+    },
+    {
+      "id": "c15",
+      "code": "C15",
+      "name": "Rakesh",
+      "phone": "sim-phone-15",
+      "consent": true
+    },
+    {
+      "id": "c16",
+      "code": "C16",
+      "name": "Pooja",
+      "phone": "sim-phone-16",
+      "consent": true
+    },
+    {
+      "id": "c17",
+      "code": "C17",
+      "name": "Imran",
+      "phone": "sim-phone-17",
+      "consent": true
+    },
+    {
+      "id": "c18",
+      "code": "C18",
+      "name": "Sneha",
+      "phone": "sim-phone-18",
+      "consent": true
+    },
+    {
+      "id": "c19",
+      "code": "C19",
+      "name": "Vijay",
+      "phone": "sim-phone-19",
+      "consent": true
+    },
+    {
+      "id": "c20",
+      "code": "C20",
+      "name": "Kiran",
+      "phone": "sim-phone-20",
+      "consent": true
+    },
+    {
+      "id": "c21",
+      "code": "C21",
+      "name": "Nisha",
+      "phone": "sim-phone-21",
+      "consent": true
+    },
+    {
+      "id": "c22",
+      "code": "C22",
+      "name": "Arun",
+      "phone": "sim-phone-22",
+      "consent": true
+    },
+    {
+      "id": "c23",
+      "code": "C23",
+      "name": "Rekha",
+      "phone": "sim-phone-23",
+      "consent": true
+    },
+    {
+      "id": "c24",
+      "code": "C24",
+      "name": "Mohan",
+      "phone": "sim-phone-24",
+      "consent": true
+    },
+    {
+      "id": "c25",
+      "code": "C25",
+      "name": "Tara",
+      "phone": "sim-phone-25",
+      "consent": true
+    },
+    {
+      "id": "c26",
+      "code": "C26",
+      "name": "Abdul",
+      "phone": "sim-phone-26",
+      "consent": true
+    },
+    {
+      "id": "c27",
+      "code": "C27",
+      "name": "Seema",
+      "phone": "sim-phone-27",
+      "consent": true
+    },
+    {
+      "id": "c28",
+      "code": "C28",
+      "name": "Gopal",
+      "phone": "sim-phone-28",
+      "consent": true
+    },
+    {
+      "id": "c29",
+      "code": "C29",
+      "name": "Lata",
+      "phone": "sim-phone-29",
+      "consent": true
+    },
+    {
+      "id": "c30",
+      "code": "C30",
+      "name": "Yusuf",
+      "phone": "sim-phone-30",
+      "consent": true
+    },
+    {
+      "id": "c31",
+      "code": "C31",
+      "name": "Ravi",
+      "phone": "sim-phone-31",
+      "consent": true
+    },
+    {
+      "id": "c32",
+      "code": "C32",
+      "name": "Shobha",
+      "phone": "sim-phone-32",
+      "consent": true
+    },
+    {
+      "id": "c33",
+      "code": "C33",
+      "name": "Nandini",
+      "phone": "sim-phone-33",
+      "consent": true
+    },
+    {
+      "id": "c34",
+      "code": "C34",
+      "name": "Tejas",
+      "phone": "sim-phone-34",
+      "consent": true
+    },
+    {
+      "id": "c35",
+      "code": "C35",
+      "name": "Usha",
+      "phone": "sim-phone-35",
+      "consent": true
+    },
+    {
+      "id": "c36",
+      "code": "C36",
+      "name": "Vikas",
+      "phone": "sim-phone-36",
+      "consent": true
+    },
+    {
+      "id": "c37",
+      "code": "C37",
+      "name": "Madhu",
+      "phone": "sim-phone-37",
+      "consent": true
+    },
+    {
+      "id": "c38",
+      "code": "C38",
+      "name": "Hari",
+      "phone": "sim-phone-38",
+      "consent": true
+    },
+    {
+      "id": "c39",
+      "code": "C39",
+      "name": "Sunita",
+      "phone": "sim-phone-39",
+      "consent": true,
+      "mix": false
+    },
+    {
+      "id": "c40",
+      "code": "C40",
+      "name": "Sunita",
+      "phone": "sim-phone-40",
+      "consent": true,
+      "mix": false
     }
   ],
   "commitments": [
@@ -151,7 +433,7 @@
   ],
   "run": {
     "startDay": "2026-11-30",
-    "days": 42,
+    "days": 120,
     "seed": 20261130
   },
   "payBehaviour": {

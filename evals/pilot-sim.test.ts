@@ -1,5 +1,5 @@
 // SIMULATED pilot (K12 stand-in, not a real pilot). Drives the real engine, ledger, briefing, problems,
-// collections and ask code over 14 simulated days with a seeded generator. No model, no network, no clock reads:
+// collections and ask code over 120 simulated days with a seeded generator. No model, no network, no clock reads:
 // time is passed in. Customers are invented; seed prices are public retail averages (docs/pilot-sim/SOURCES.md).
 // Assertions always run (npm test). Results go to docs/pilot-sim/results.json only when PILOT_SIM_WRITE=1.
 import fs from "node:fs";
@@ -25,7 +25,7 @@ const seed = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/pilot-sim/seed.jso
   items: (Item & { pricePaiseSource: number })[];
   multiWordProbe: { item: string; pricePaiseSource: number };
   payBehaviour: { normalPerDay: number; slowPerDay: number; slowPayers: string[] };
-  customers: { id: string; code: string; name: string; phone: string | null; consent: boolean }[];
+  customers: { id: string; code: string; name: string; phone: string | null; consent: boolean; mix?: boolean }[];
   commitments: { label: string; amountPaise: number; dueDate: string }[];
   run: { startDay: string; days: number; seed: number };
 };
@@ -43,6 +43,9 @@ function makeRng(seedVal: number): () => number {
 }
 const rand = makeRng(seed.run.seed);
 const pick = <T,>(xs: T[]): T => xs[Math.floor(rand() * xs.length)];
+// Customers in the sales mix. c39 and c40 (same name) are used only by the edge-case battery.
+const mixCustomers = seed.customers.filter((c) => c.mix !== false);
+const unitWord = (i: Item) => (i.unit === "l" ? "litre" : "kilo");
 
 const addDays = (ymd: string, k: number) => new Date(Date.parse(ymd) + k * 86_400_000).toISOString().slice(0, 10);
 const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
@@ -65,15 +68,19 @@ const collRecs = seed.customers.map((c) => ({
 
 interface Tally {
   readbacks: number; readbackAmountMatch: number; readbackAmountMismatch: number;
-  saved: number; cancelled: number; clarify: number; otherOutcome: Record<string, number>;
+  saved: number; cancelled: number; clarify: number; otherOutcome: Record<string, number>; clarifyByIntent: Record<string, number>;
 }
-const emptyTally = (): Tally => ({ readbacks: 0, readbackAmountMatch: 0, readbackAmountMismatch: 0, saved: 0, cancelled: 0, clarify: 0, otherOutcome: {} });
+const emptyTally = (): Tally => ({ readbacks: 0, readbackAmountMatch: 0, readbackAmountMismatch: 0, saved: 0, cancelled: 0, clarify: 0, otherOutcome: {}, clarifyByIntent: {} });
 
 /** One utterance from the simulated shopkeeper. Says "haan" only when the read-back total equals the amount meant. */
 function say(s: Session, text: string, day: string, min: number, meantPaise: number | null, t: Tally): { s: Session; saved: boolean } {
   const first = handle(s, text, ctxAt(day, min));
   if (first.outcome !== "readback") {
-    if (first.outcome === "clarify" || first.outcome === "ambiguous" || first.outcome === "asked") t.clarify++;
+    if (first.outcome === "clarify" || first.outcome === "ambiguous" || first.outcome === "asked") {
+      t.clarify++;
+      const k = `${first.outcome}:${first.intent}`;
+      t.clarifyByIntent[k] = (t.clarifyByIntent[k] ?? 0) + 1;
+    }
     else t.otherOutcome[first.outcome] = (t.otherOutcome[first.outcome] ?? 0) + 1;
     return { s: first.session, saved: false };
   }
@@ -87,8 +94,94 @@ function say(s: Session, text: string, day: string, min: number, meantPaise: num
   return { s: second.session, saved: false };
 }
 
+// ---- Edge-case battery (SIMULATED). A fixed day and a fresh session per case, so it does not change the run above.
+// Each case states what the spec requires. A case that misses is recorded as a finding; no assertion is weakened.
+// Results carry no names or phone numbers.
+interface EdgeCase { id: string; case: string; expected: string; observed: string; status: "handled" | "finding" }
+const QUESTION = ["clarify", "asked", "ambiguous"];
+function runEdgeCases(): EdgeCase[] {
+  const day = "2027-01-15";
+  const fresh = () => ({ ...newSession(seed.shop, engineCustomers, items, "hinglish"), ledger: emptyLedger() });
+  const turn = (s: Session, text: string, min: number) => handle(s, text, ctxAt(day, min));
+  const yes = (t: { session: Session }, min: number) => turn(t.session, "haan", min);
+  const sale = (s: Session, text: string, min: number) => {
+    const r = turn(s, text, min);
+    return r.outcome === "readback" ? yes(r, min + 1) : r;
+  };
+  const nameOf = (id: string) => seed.customers.find((c) => c.id === id)!.name;
+  const anjali = nameOf("c01"), kavita = nameOf("c11"), lalit = nameOf("c12"), sunita = nameOf("c39");
+  const cnt = (s: Session) => s.ledger.entries.length;
+  const out: EdgeCase[] = [];
+  const add = (id: string, what: string, expected: string, observed: string, ok: boolean) =>
+    out.push({ id, case: what, expected, observed, status: ok ? "handled" : "finding" });
+
+  { const r = turn(fresh(), `${anjali} ji ko 2 kilo atta, udhaar`, 600);
+    add("E01", "sale with no amount", "asks for the amount; nothing saved", `${r.outcome}; saved ${cnt(r.session)}`, QUESTION.includes(r.outcome) && cnt(r.session) === 0); }
+  { const r = turn(fresh(), "200 rupaye diye", 600);
+    add("E02", "payment with no customer", "asks who paid; nothing saved", `${r.outcome}; saved ${cnt(r.session)}`, QUESTION.includes(r.outcome) && cnt(r.session) === 0); }
+  { const r = turn(fresh(), "Ghanshyam ne 200 rupaye diye", 600);
+    add("E03", "payment naming a customer who does not exist", "asks or refuses; nothing saved", `${r.outcome}; saved ${cnt(r.session)}`, QUESTION.includes(r.outcome) && cnt(r.session) === 0); }
+  { const r = turn(fresh(), `${sunita} ji ko 1 kilo atta, 40 rupaye, udhaar`, 600);
+    add("E04", "two customers with the same name (c39 and c40)", "asks which customer; nothing saved", `${r.outcome}; saved ${cnt(r.session)}`, QUESTION.includes(r.outcome) && cnt(r.session) === 0); }
+  { const r = turn(fresh(), `${anjali} ji ko 1 kilo atta, do sau rupaye, cash`, 600);
+    add("E05", "Hindi-numeral amount (do sau = 200)", "read-back of 20000 paise, or asks; never another amount", `${r.outcome}; total ${r.readbackTotalPaise}`, (r.outcome === "readback" && r.readbackTotalPaise === 20000) || QUESTION.includes(r.outcome)); }
+  { const r = turn(fresh(), `${anjali} ji ko 1 kilo atta, 45.50 rupaye, cash`, 600); const s = yes(r, 601);
+    add("E06", "amount with paise (45.50)", "read-back 4550 paise; saved 4550", `${r.outcome}; total ${r.readbackTotalPaise}; saved ${s.savedAmountPaise}`, r.readbackTotalPaise === 4550 && s.savedAmountPaise === 4550); }
+  { const r1 = turn(fresh(), `${anjali} ji ko 1 kilo atta, 100 rupaye, cash`, 600);
+    const r2 = turn(r1.session, "nahi, 110 rupaye", 601); const r3 = yes(r2, 602);
+    add("E07", "correction 'nahi, 110 rupaye' to a pending write", "read-back changes to 11000; saved once at 11000",
+      `${r2.outcome}; total ${r2.readbackTotalPaise}; saved ${r3.savedAmountPaise}; entries ${cnt(r3.session)}`,
+      r2.outcome === "readback" && r2.readbackTotalPaise === 11000 && r3.savedAmountPaise === 11000 && cnt(r3.session) === 1); }
+  { const s1 = sale(fresh(), `${anjali} ji ko 1 kilo atta, 100 rupaye, cash`, 600);
+    const u1 = turn(s1.session, "cancel", 605); const u2 = u1.outcome === "readback" ? yes(u1, 606) : u1;
+    const before = cnt(u2.session);
+    const u3 = turn(u2.session, "cancel", 607); const u4 = u3.outcome === "readback" ? yes(u3, 608) : u3;
+    add("E08", "undo on an entry already undone", "refused; no second reversal",
+      `first undo ${u2.outcome}; second ${u3.outcome}; entries ${before} -> ${cnt(u4.session)}`,
+      u2.outcome === "saved" && cnt(u4.session) === before && u4.outcome !== "saved"); }
+  { const a1 = turn(fresh(), `${anjali} ji ko 1 kilo atta, 50 rupaye, cash`, 600);
+    const a2 = turn(a1.session, "nahi", 601);
+    const a3 = turn(a2.session, `${anjali} ji ko 1 kilo atta, 60 rupaye, cash`, 602); const a4 = yes(a3, 603);
+    add("E09", "read-back 'nahi', then a corrected sale", "first sale cancelled; corrected 6000 saved once",
+      `${a1.outcome}; ${a2.outcome}; total ${a3.readbackTotalPaise}; saved ${a4.savedAmountPaise}; entries ${cnt(a4.session)}`,
+      a2.outcome === "cancelled" && a3.readbackTotalPaise === 6000 && a4.savedAmountPaise === 6000 && cnt(a4.session) === 1); }
+  { const e1 = turn(fresh(), `${anjali} ji ko 1 kilo atta, 70 rupaye, cash`, 600);
+    const e2 = turn(e1.session, "haan", 630);
+    add("E10", "read-back confirmed 30 minutes later", "expired; nothing saved",
+      `${e1.outcome}; ${e2.outcome}; expired ${e2.expiredPending}; saved ${cnt(e2.session)}`,
+      e1.outcome === "readback" && e2.outcome !== "saved" && e2.expiredPending && cnt(e2.session) === 0); }
+  { const k1 = turn(fresh(), `${kavita} ji ko 1 kilo atta, 40 rupaye, udhaar`, 600); const k2 = yes(k1, 601);
+    const e0 = k2.session.ledger.entries[0];
+    add("E11", "credit sale to a customer with no phone", "read-back, then saved as credit 4000",
+      `${k1.outcome}; ${k2.outcome}; kind ${e0?.kind}; paise ${e0?.amountPaise}`,
+      k1.outcome === "readback" && k2.outcome === "saved" && e0?.kind === "credit_sale" && e0?.amountPaise === 4000); }
+  { // 60 rupees: the reminder planner's minimum balance is 50 rupees, so 40 would test the threshold, not consent.
+    const l1 = turn(fresh(), `${lalit} ji ko 1 kilo atta, 60 rupaye, udhaar`, 600); const l2 = yes(l1, 601);
+    const l3 = sale(l2.session, `${anjali} ji ko 1 kilo atta, 60 rupaye, udhaar`, 602);
+    const plan = planCollections(l3.session.ledger, collRecs, { events: [] }, ctxAt(addDays(day, 40), 19 * 60).now);
+    const lalitQueued = JSON.stringify(plan.queue).includes('"c12"');
+    const anjaliQueued = JSON.stringify(plan.queue).includes('"c01"'); // control: a consenting customer with the same kind of balance
+    add("E12", "credit sale to a customer without consent; plan 40 days later", "sale saved; no reminder for that customer; control customer is queued",
+      `${l2.outcome}; lalit queued ${lalitQueued}; control queued ${anjaliQueued}`,
+      l2.outcome === "saved" && !lalitQueued && anjaliQueued); }
+  { const m1 = turn(fresh(), `${anjali} ji ko 2 kilo atta aur 1 kilo chawal, 100 rupaye, udhaar`, 600);
+    const pend = JSON.stringify(m1.session.pending ?? null);
+    add("E13", "multi-item sale in one phrase", "asks, or reads back both items at 10000",
+      `${m1.outcome}; total ${m1.readbackTotalPaise}; atta ${pend.includes('"atta"')}; chawal ${pend.includes('"chawal"')}`,
+      QUESTION.includes(m1.outcome) || (m1.outcome === "readback" && m1.readbackTotalPaise === 10000 && pend.includes('"atta"') && pend.includes('"chawal"'))); }
+  { const b1 = sale(fresh(), `${anjali} ji ko 1 kilo atta, 100 rupaye, cash`, 600);
+    const b2 = turn(b1.session, "cancel", 605); const b3 = b2.outcome === "readback" ? yes(b2, 606) : b2;
+    const cancelledBills = b3.session.ledger.bills.filter((b) => b.status !== "issued").length;
+    const b4 = sale(b3.session, `${anjali} ji ko 1 kilo atta, 50 rupaye, cash`, 610);
+    const nums = b4.session.ledger.bills.map((b) => b.number);
+    add("E14", "cancellation of a bill", "bill cancelled, entry reversed; next bill number is new, never reused",
+      `undo ${b3.outcome}; cancelled bills ${cancelledBills}; next sale ${b4.outcome}; number errors ${checkBillNumbers(nums).length}`,
+      b3.outcome === "saved" && cancelledBills === 1 && b4.outcome === "saved" && checkBillNumbers(nums).length === 0); }
+  return out;
+}
+
 describe("SIMULATED pilot run (not a real pilot)", () => {
-  it("14 simulated days through the real engine, ledger, briefing, problems, collections and ask", async () => {
+  it("120 simulated days through the real engine, ledger, briefing, problems, collections and ask", async () => {
     let session: Session = { ...newSession(seed.shop, engineCustomers, items, "hinglish"), ledger: emptyLedger() };
     let coll: CollectionsState = { events: [] };
     let commitments: CommitmentState = emptyCommitments();
@@ -131,23 +224,23 @@ describe("SIMULATED pilot run (not a real pilot)", () => {
       for (const a of det.alerts) alertCodes[a.code] = (alertCodes[a.code] ?? 0) + 1;
 
       // Counter day: 10:00 to 20:00 IST.
-      const n = 8 + Math.floor(rand() * 9);
+      const n = 20 + Math.floor(rand() * 21);
       const step = Math.floor(600 / n);
       for (let k = 0; k < n; k++) {
         const min = 600 + k * step;
-        const cust = pick(seed.customers);
+        const cust = pick(mixCustomers);
         const item = pick(seed.items);
         const qty = pick([1, 2, 3, 5]);
         sales.attempted++;
         if (rand() < 0.05) {
           // Deliberately incomplete phrase (sim-authored, no amount): the parser must ask, not guess.
           sales.incomplete++;
-          session = say(session, `${cust.name} ji ko ${qty} kilo ${item.name}, udhaar`, day, min, null, sales.t).s;
+          session = say(session, `${cust.name} ji ko ${qty} ${unitWord(item)} ${item.name}, udhaar`, day, min, null, sales.t).s;
           continue;
         }
         const paise = Math.round((item.pricePaiseSource * qty) / 100) * 100; // whole rupees from the source price
         const credit = rand() < 0.35;
-        const text = `${cust.name} ji ko ${qty} kilo ${item.name}, ${paise / 100} rupaye, ${credit ? "udhaar" : "cash"}`;
+        const text = `${cust.name} ji ko ${qty} ${unitWord(item)} ${item.name}, ${paise / 100} rupaye, ${credit ? "udhaar" : "cash"}`;
         if (credit) sales.credit++; else sales.cash++;
         const r = say(session, text, day, min, paise, sales.t);
         session = r.s;
@@ -160,7 +253,7 @@ describe("SIMULATED pilot run (not a real pilot)", () => {
 
       // Multi-word probe (measured, not a sale mix item): the spoken full item name, once a day.
       {
-        const cust = pick(seed.customers);
+        const cust = pick(mixCustomers);
         const paise = Math.round((seed.multiWordProbe.pricePaiseSource * 1) / 100) * 100;
         probe.attempted++;
         const pr = say(session, `${cust.name} ji ko 1 kilo ${seed.multiWordProbe.item}, ${paise / 100} rupaye, cash`, day, 12 * 60, paise, probe.t);
@@ -225,7 +318,7 @@ describe("SIMULATED pilot run (not a real pilot)", () => {
       invariantErrors.push(...errs.map((x) => `${day}: ${x}`));
 
       // Ask, twice a day, through the fallback parser (no model).
-      for (const q of [`${pick(seed.customers).name} ka balance kitna hai`, "aaj ki bikri kitni hai"]) {
+      for (const q of [`${pick(mixCustomers).name} ka balance kitna hai`, "aaj ki bikri kitni hai"]) {
         const res = await ask(q, { state: session.ledger, customers: engineCustomers, items, now: ctxAt(day, 20 * 60).now, lang: "hi", client: null });
         const key = typeof res === "string" ? res : res.kind;
         askOutcomes[key] = (askOutcomes[key] ?? 0) + 1;
@@ -262,6 +355,7 @@ describe("SIMULATED pilot run (not a real pilot)", () => {
       collections: { maxOverdueCustomersPerDay: overdueMax, maxOverdueEligibleConsentPhonePerDay: overdueEligibleMax, maxQueuedPerDay: queuedMax, maxNoPhonePerDay: noPhoneMax, ownerApprovals: approvals, shareOffers, sharesDropped, textsHeldInMemory: copied.length, messagesSentOutsideApp: 0 },
       commitmentsConfirmed: commitments.events.length,
       askOutcomes,
+      edgeCases: runEdgeCases(),
     };
 
     if (process.env.PILOT_SIM_WRITE === "1") {
@@ -273,5 +367,5 @@ describe("SIMULATED pilot run (not a real pilot)", () => {
     // The driver's own balance cross-check is reported, not asserted: it does not reconcile yet (see REPORT.md, open item).
     expect(entries.every((e) => Number.isInteger(e.amountPaise))).toBe(true);
     expect(sales.attempted).toBeGreaterThan(0);
-  });
+  }, 120_000); // the 120-day run takes several seconds; the default 5 s limit is too tight under the full suite
 });
