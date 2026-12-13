@@ -30,6 +30,9 @@ Product reasoning and locked decisions: [../docs/DECISIONS.md](../docs/DECISIONS
 | K24 | [Voice session state machine and safe confirm guards](K24-voice-session-machine.md) | agent | K05, K06, K18 | 2 h |
 | K25 | [Unified voice command registry and voicenav eval tier](K25-voice-command-registry.md) | agent | K04, K18, K24 | 3 h |
 | K26 | [Single-canvas voice stage UI and quiet non-voice fallback](K26-single-canvas-voice-stage.md) | agent | K08, K14, K17, K24, K25 | 4 h |
+| K27 | [SMB presets and generalised onboarding](K27-smb-presets-and-onboarding.md) | agent | K02, K03, K08, K10, K24–K26 | 3 h |
+| K28 | [Local model routing and Kokoro-82M voice server](K28-local-model-routing-and-voice.md) | agent | K06, K20, K23 | 3 h |
+| K29 | [Voice-First SMB Command Center UI](K29-smb-command-center-ui.md) | agent | K19–K28 | 4 h |
 
 ## Build order
 ```

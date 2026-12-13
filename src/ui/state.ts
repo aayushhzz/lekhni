@@ -6,6 +6,12 @@ import { buildBillDocument, renderBillText, type ShopProfile, type ShopRegime } 
 import type { Bill, LedgerState } from "../ledger/types";
 import { balance } from "../ledger/ledger";
 import type { CustomerRecord } from "../shop/shop";
+import type { CollectionsState } from "../collections/state";
+import type { CommitmentState } from "../problems/commitments";
+import type { CashOnHand } from "../problems/detect";
+import type { AdvisorMemory } from "../advisor/memory";
+
+export type BusinessType = "trader" | "service" | "retail";
 
 export const STORAGE_KEY = "lekhni.v1";
 
@@ -24,6 +30,12 @@ export interface Saved {
   profile: Profile | null;
   /** K16 customer records: the single store for phone, consent and aliases (K17 §2.1, §2.3). On this phone only; never logged. */
   customerRecords?: CustomerRecord[];
+  businessType?: BusinessType;
+  commitments?: CommitmentState;
+  cashOnHand?: CashOnHand | null;
+  reminders?: CollectionsState;
+  dismissedAlertIds?: string[];
+  advisorMemory?: AdvisorMemory;
 }
 
 export interface KeyValueStore {
@@ -51,7 +63,17 @@ export function loadSaved(store: KeyValueStore | null): Saved {
     const raw = store?.getItem(STORAGE_KEY);
     if (!raw) return { session: null, profile: null };
     const v = JSON.parse(raw) as Saved;
-    return { session: v.session ?? null, profile: v.profile ?? null, customerRecords: v.customerRecords ?? fromLegacyPhones(v) };
+    return {
+      session: v.session ?? null,
+      profile: v.profile ?? null,
+      customerRecords: v.customerRecords ?? fromLegacyPhones(v),
+      businessType: v.businessType ?? "trader",
+      commitments: v.commitments ?? { events: [] },
+      cashOnHand: v.cashOnHand ?? null,
+      reminders: v.reminders ?? { events: [] },
+      dismissedAlertIds: v.dismissedAlertIds ?? [],
+      advisorMemory: v.advisorMemory ?? { byType: {}, bySubject: {}, dismissed: {} },
+    };
   } catch {
     return { session: null, profile: null };
   }

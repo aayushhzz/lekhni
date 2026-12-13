@@ -16,7 +16,18 @@ import { checkBill, checkBillNumbers, checkBills, checkLedger, checkSingleShop }
 import type { Bill, StoredEntry } from "../ledger/types";
 import { askAssistant, generateSuggestions } from "../ai/assistant";
 import { buildScreenContext } from "../ai/context";
+import { advise, type Advice } from "../advisor/advise";
+import { recordOutcome } from "../advisor/memory";
+import { ask } from "../ask/ask";
+import { renderBriefing } from "../briefing/briefing";
+import { ollamaClient } from "../model/client";
+import { addCommitment, setCommitmentStatus } from "../problems/commitments";
 import { runBarCommand, runBarCommandAsync, isBarShortcut, type BarResult } from "./agentBar";
+import {
+  advisorCardHtml, briefingCardHtml, cashRadarHtml, computeIntel, ensureAdvisorMemory, matchVoiceIntel,
+  prepareReminderDraft, presetSwitcherHtml, recordReminderEvent, reminderDraftModalHtml, type ReminderDraft,
+} from "./intelligence";
+import { BUSINESS_PRESETS } from "./presets";
 import { aiInterpreterFromEnv } from "../intent/ai";
 import { ollamaTransport } from "../intent/ollama";
 
@@ -56,7 +67,7 @@ import devanagariFontUrl from "../pdf/fonts/NotoSansDevanagari_400Regular.ttf?ur
 import {
   billDocumentFor, billText, ctxAt, daySummary, dayKeyOf, hasTaxNotSet, loadSaved, newId, owedRows,
   parseRupeesToPaise, parseTaxPercent, regimeOf,
-  saveState, STARTER_ITEMS, startSession, type Profile, type Saved,
+  saveState, STARTER_ITEMS, startSession, type BusinessType, type Profile, type Saved,
 } from "./state";
 import { itemsFromImport, parseImportFile, type ImportPreview } from "./inventory";
 
@@ -102,6 +113,11 @@ interface Ui {
   barOpen: boolean; // the agent bar's reply overlay (agentBar.ts)
   typeOpen: boolean; // K26: the [⌨] text box on the Voice Stage (Home); the bar stays hidden until it is opened
   continuous: boolean; // K26 Setup: keep the mic open after a reply (K24 session setting)
+  advisor: Advice | null;
+  advisorLoading: boolean;
+  advisorKey: string;
+  payableFormOpen: boolean;
+  activeDraft: ReminderDraft | null;
 }
 
 const UNITS = ["kg", "g", "l", "ml", "pc", "dozen", "packet", "quintal"];
@@ -238,6 +254,11 @@ const ui: Ui = {
   barOpen: false,
   typeOpen: false,
   continuous: readContinuous(),
+  advisor: null,
+  advisorLoading: false,
+  advisorKey: "",
+  payableFormOpen: false,
+  activeDraft: null,
 };
 
 // K24: the voice session machine. The page reports what happened; the machine decides the phase the orb shows.
@@ -492,20 +513,65 @@ function itemToRow(i: Item): SetupRow {
 
 // ---------- actions ----------
 
-function loadFullDemo(): void {
-  saved = buildDemoSaved(currentLang(), dayKeyOf(nowCtx()));
+let advisorSeq = 0;
+const LOCAL_ADVISOR_CLIENT = ollamaClient({ baseUrl: "http://127.0.0.1:5055/ollama", timeoutMs: 20000 });
+
+function refreshAdvisor(force = false): void {
+  const s = saved.session;
+  if (!s) return;
+  const now = nowCtx().now;
+  const mem = ensureAdvisorMemory(saved.advisorMemory);
+  const key = [
+    saved.businessType ?? "trader",
+    s.lang,
+    s.ledger.entries.length,
+    (saved.commitments?.events ?? []).length,
+    (saved.reminders?.events ?? []).length,
+    saved.cashOnHand?.paise ?? "none",
+    Object.keys(mem.dismissed).join(","),
+  ].join("|");
+  if (!force && ui.advisorKey === key && (ui.advisor || ui.advisorLoading)) return;
+  ui.advisorKey = key;
+  const snap = computeIntel(saved, now);
+  if (!snap) return;
+  ui.advisor = snap.fallbackAdvice;
+  ui.advisorLoading = true;
+  const seq = ++advisorSeq;
+  void advise({
+    pack: snap.pack,
+    names: snap.names,
+    lang: s.lang,
+    memory: mem,
+    client: LOCAL_ADVISOR_CLIENT,
+  }).then((res) => {
+    if (seq !== advisorSeq) return;
+    ui.advisorLoading = false;
+    ui.advisor = res;
+    if (ui.view.name === "home") render();
+  }).catch(() => {
+    if (seq !== advisorSeq) return;
+    ui.advisorLoading = false;
+  });
+}
+
+function loadFullDemo(businessType: BusinessType = saved.businessType ?? "trader"): void {
+  saved = buildDemoSaved(currentLang(), dayKeyOf(nowCtx()), businessType);
   ui.lines = [];
   ui.suggestions = [];
   ui.notices.clear();
   ui.confirm = null;
+  ui.activeDraft = null;
+  ui.payableFormOpen = false;
+  ui.advisorKey = "";
   ui.view = { name: "home" };
   persist();
   render();
+  const name = saved.profile?.name ?? "Demo business";
   const greeting = currentLang() === "hi"
-    ? "नमस्ते! डेमो दुकान खुल गई है। आप बोलकर बिक्री, उधार या हिसाब पूछ सकते हैं।"
+    ? `${name} खुल गया है। आप बोलकर बिक्री, उधार या हिसाब पूछ सकते हैं।`
     : currentLang() === "en"
-      ? "Demo shop is ready. Speak a sale, payment, or ask anything about your khata."
-      : "Namaste! Demo dukaan khul gayi hai. Bolkar bikri, udhaar ya hisaab pooch sakte hain.";
+      ? `${name} loaded. Speak a sale, or ask for your morning briefing or cash check.`
+      : `${name} khul gaya hai. Morning briefing, cash check ya bikri bolkar pooch sakte hain.`;
   speakReply(greeting);
 }
 
@@ -591,20 +657,38 @@ function applyBarResult(r: BarResult, clean: string): void {
     writeDraft("");
     syncBarBox();
     ui.notices.clear();
+    const intelMatch = matchVoiceIntel(clean, saved, ui.advisor, nowCtx().now);
+    if (intelMatch) {
+      ui.lines.push({ who: "app", text: intelMatch.spoken, time: shortTime() });
+      render();
+      speakReply(intelMatch.spoken);
+      return;
+    }
     ui.aiThinking = true;
     render();
-    const ctx = currentScreenContext();
-    void askAssistant(clean, ctx, ui.aiConfig).then((ans) => {
-      ui.aiThinking = false;
-      ui.lines.push({ who: "app", text: ans.text, time: shortTime() });
-      if (ans.suggestions.length > 0) ui.suggestions = ans.suggestions;
-      render();
-      speakReply(ans.text);
-    }).catch(() => {
-      ui.aiThinking = false;
-      ui.lines.push({ who: "app", text: turn.reply, time: shortTime() });
-      render();
-      speakReply(turn.reply);
+    void ask(clean, {
+      state: s.ledger, customers: s.customers, items: s.items, now: nowCtx().now, lang: s.lang, client: LOCAL_ADVISOR_CLIENT,
+    }).then((k20) => {
+      if (k20.kind === "answer") {
+        ui.aiThinking = false;
+        ui.lines.push({ who: "app", text: k20.answer.text, time: shortTime() });
+        render();
+        speakReply(k20.answer.text);
+        return;
+      }
+      const ctx = currentScreenContext();
+      void askAssistant(clean, ctx, ui.aiConfig).then((ans) => {
+        ui.aiThinking = false;
+        ui.lines.push({ who: "app", text: ans.text, time: shortTime() });
+        if (ans.suggestions.length > 0) ui.suggestions = ans.suggestions;
+        render();
+        speakReply(ans.text);
+      }).catch(() => {
+        ui.aiThinking = false;
+        ui.lines.push({ who: "app", text: turn.reply, time: shortTime() });
+        render();
+        speakReply(turn.reply);
+      });
     });
     return;
   }
@@ -1352,7 +1436,13 @@ function homeView(s: Session): string {
     ? `<p class="empty-note">${esc(L("none_owes"))}</p>`
     : `<ul class="ledger-list">${top.map((r) => `<li><button class="ledger-row" data-act="customer" data-id="${esc(r.customer.id)}"><span class="row-name">${esc(r.customer.name)}</span><span class="badge due">${esc(balanceText(r.balance))}</span></button></li>`).join("")}</ul>`;
   const today = daySummary(s.ledger, dayKeyOf(nowCtx()));
-  return `<section class="workspace-grid">
+  const nowIso = nowCtx().now;
+  const snap = computeIntel(saved, nowIso);
+  const advice = ui.advisor ?? snap?.fallbackAdvice ?? null;
+  const bType = saved.businessType ?? "trader";
+
+  return `${presetSwitcherHtml(bType)}
+  <section class="workspace-grid">
     ${voiceAgentStage(s)}
     <div class="side-summary enter">
       <div class="kpi-strip">
@@ -1367,6 +1457,11 @@ function homeView(s: Session): string {
           </div>
         </div>
       </div>
+
+      ${snap ? briefingCardHtml(snap.briefing, s.lang) : ""}
+      ${snap ? cashRadarHtml(saved, snap, ui.payableFormOpen) : ""}
+      ${advice ? advisorCardHtml(advice, ui.advisorLoading) : ""}
+      ${ui.activeDraft ? reminderDraftModalHtml(ui.activeDraft, dayKeyOf(nowCtx())) : ""}
 
       <div class="panel">
         <div class="panel-head">
@@ -2007,6 +2102,7 @@ function render(): void {
   const transcript = document.getElementById("transcript");
   if (transcript) transcript.scrollTop = transcript.scrollHeight;
   if (s && (cur.name === "home" || cur.name === "talk")) refreshSuggestions();
+  if (s && cur.name === "home") refreshAdvisor(false);
   if (s) syncHook?.record(s.ledger.entries);
   renderBar();
 }
@@ -2160,7 +2256,8 @@ document.addEventListener("click", (e) => {
       const form = el.closest("form");
       if (form) readSetupForm(form as HTMLFormElement);
       const existing = new Set(ui.setupRows.map((r) => r.name.toLowerCase()));
-      for (const it of STARTER_ITEMS) {
+      const starter = BUSINESS_PRESETS[saved.businessType ?? "trader"]?.items ?? STARTER_ITEMS;
+      for (const it of starter) {
         if (!existing.has(it.name.toLowerCase())) ui.setupRows.push(itemToRow(it));
       }
       render();
@@ -2296,6 +2393,95 @@ document.addEventListener("click", (e) => {
       render();
       break;
     }
+    case "switch-preset": {
+      const p = el.dataset.preset as BusinessType | undefined;
+      if (p === "trader" || p === "service" || p === "retail") loadFullDemo(p);
+      break;
+    }
+    case "speak-briefing": {
+      const s = saved.session;
+      if (!s) break;
+      const snap = computeIntel(saved, nowCtx().now);
+      if (!snap) break;
+      const text = renderBriefing(snap.briefing, s.customers, s.lang).join(" ");
+      speakReply(text);
+      say(text);
+      break;
+    }
+    case "toggle-payable-form": {
+      ui.payableFormOpen = !ui.payableFormOpen;
+      render();
+      break;
+    }
+    case "mark-commitment-paid": {
+      if (!saved.commitments) break;
+      saved = { ...saved, commitments: setCommitmentStatus(localActor(), saved.commitments, id, "paid", nowCtx().now) };
+      persist();
+      say("Payable marked paid.");
+      render();
+      break;
+    }
+    case "advisor-refresh": {
+      refreshAdvisor(true);
+      render();
+      break;
+    }
+    case "advisor-dismiss": {
+      const sug = ui.advisor?.shown.find((x) => x.id === id);
+      const snap = computeIntel(saved, nowCtx().now);
+      if (!sug || !snap) break;
+      saved = { ...saved, advisorMemory: recordOutcome(ensureAdvisorMemory(saved.advisorMemory), sug, "dismissed", snap.pack) };
+      persist();
+      refreshAdvisor(true);
+      render();
+      break;
+    }
+    case "advisor-act": {
+      const sug = ui.advisor?.shown.find((x) => x.id === id);
+      const snap = computeIntel(saved, nowCtx().now);
+      if (!sug || !snap) break;
+      saved = { ...saved, advisorMemory: recordOutcome(ensureAdvisorMemory(saved.advisorMemory), sug, "accepted", snap.pack) };
+      persist();
+      const { opens, params } = sug.action;
+      if (opens === "k21_draft" && params.customerId) {
+        ui.activeDraft = prepareReminderDraft(saved, params.customerId, nowCtx().now);
+        render();
+      } else if (opens === "k20_question") {
+        runText(currentLang() === "en" ? "Who owes the most?" : "Sabse zyada baaki kiska hai?");
+      } else if (opens === "k22_commitment") {
+        ui.payableFormOpen = true;
+        render();
+      } else if (opens === "customer_view" && params.customerId) {
+        goto({ name: "customer", id: params.customerId });
+      } else if (opens === "item_view") {
+        goto({ name: "setup" });
+      }
+      break;
+    }
+    case "draft-close": {
+      ui.activeDraft = null;
+      render();
+      break;
+    }
+    case "draft-copy": {
+      if (!ui.activeDraft) break;
+      void navigator.clipboard?.writeText(ui.activeDraft.text);
+      say("Reminder copied.");
+      break;
+    }
+    case "draft-shared": {
+      const remId = el.dataset.rem ?? "";
+      if (remId) {
+        const now = nowCtx().now;
+        let remState = saved.reminders ?? { events: [] };
+        remState = recordReminderEvent(remState, { type: "queue", reminderId: remId, customerId: id, level: 1 }, now);
+        remState = recordReminderEvent(remState, { type: "approve", reminderId: remId }, now);
+        remState = recordReminderEvent(remState, { type: "share", reminderId: remId }, now);
+        saved = { ...saved, reminders: remState };
+        persist();
+      }
+      break;
+    }
     default: break;
   }
 });
@@ -2394,6 +2580,44 @@ document.addEventListener("submit", (e) => {
   else if (kind === "rename") renameCustomer(form.dataset.id ?? "", String(new FormData(form).get("name") ?? ""));
   else if (kind === "phone") savePhoneFor(form.dataset.id ?? "", String(new FormData(form).get("phone") ?? ""), new FormData(form).get("consent") === "on");
   else if (kind === "cancel") cancelSavedBill(form.dataset.id ?? "", String(new FormData(form).get("reason") ?? ""));
+  else if (kind === "add-commitment") {
+    const fd = new FormData(form);
+    const label = String(fd.get("label") ?? "").trim();
+    const paise = parseRupeesToPaise(String(fd.get("amount") ?? ""));
+    const dueDate = String(fd.get("dueDate") ?? "").trim();
+    if (!label || !paise || !dueDate) { say("Enter valid payable label, amount, and due date.", "error"); render(); return; }
+    saved = {
+      ...saved,
+      commitments: addCommitment(localActor(), saved.commitments ?? { events: [] }, { label, amountPaise: paise, dueDate }, newId(), nowCtx().now, true),
+    };
+    ui.payableFormOpen = false;
+    persist();
+    say("Payable added to Cash-Shortage Radar.");
+    render();
+  } else if (kind === "update-cash") {
+    const paise = parseRupeesToPaise(String(new FormData(form).get("cash") ?? ""));
+    if (paise === null) { say("Enter a valid cash amount.", "error"); return; }
+    saved = { ...saved, cashOnHand: { paise, asOf: dayKeyOf(nowCtx()) } };
+    persist();
+    say("Cash on hand updated.");
+    render();
+  } else if (kind === "record-promise") {
+    const promisedOn = String(new FormData(form).get("promisedOn") ?? "").trim();
+    const remId = form.dataset.rem ?? "";
+    const custId = form.dataset.id ?? "";
+    if (!promisedOn || !remId) return;
+    const now = nowCtx().now;
+    let remState = saved.reminders ?? { events: [] };
+    remState = recordReminderEvent(remState, { type: "queue", reminderId: remId, customerId: custId, level: 1 }, now);
+    remState = recordReminderEvent(remState, { type: "approve", reminderId: remId }, now);
+    remState = recordReminderEvent(remState, { type: "share", reminderId: remId }, now);
+    remState = recordReminderEvent(remState, { type: "promise", reminderId: remId, promisedOn, reason: "Promised via UI" }, now);
+    saved = { ...saved, reminders: remState };
+    ui.activeDraft = null;
+    persist();
+    say(`Promise recorded for ${promisedOn} — Cash Radar updated.`);
+    render();
+  }
 });
 
 // K14 §3: a reply stops at once when the shopkeeper starts typing or dictating into the composer. Our own writes do not stop it.
