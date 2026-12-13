@@ -27,6 +27,9 @@ Product reasoning and locked decisions: [../docs/DECISIONS.md](../docs/DECISIONS
 | K21 | [Collections workflow](K21-collections-workflow.md) | agent | K07, K10, K11, K15, K19 | 4 h |
 | K22 | [Problem detection and demo flow](K22-problem-detection.md) | agent | K19, K21 | 3 h |
 | K23 | [Business advisor (context-aware suggestions)](K23-business-advisor.md) | agent | K05, K19, K20, K21, K22 | 5 h |
+| K24 | [Voice session state machine and safe confirm guards](K24-voice-session-machine.md) | agent | K05, K06, K18 | 2 h |
+| K25 | [Unified voice command registry and voicenav eval tier](K25-voice-command-registry.md) | agent | K04, K18, K24 | 3 h |
+| K26 | [Single-canvas voice stage UI and quiet non-voice fallback](K26-single-canvas-voice-stage.md) | agent | K08, K14, K17, K24, K25 | 4 h |
 
 ## Build order
 ```
@@ -41,6 +44,8 @@ Critical path: K02 → K03 → K04 → K05 → K07 → K08 → K12. Start K06 me
 
 ## Post-pilot track (K15–K17)
 K16 (contacts) and K17 §1–§3, §6 (P1 items) come first, then K15 Phase A (`wa.me` links). K18 (voice-native UI) follows K17's P1 items and builds on K15/K16 for messages and contacts. K15 Phase B (Business API) waits for gate G7 and the pilot's answer on cost.
+
+Voice-native stage track (refines K18): `K24 (session state machine) ─► K25 (command registry + voicenav evals) ─► K26 (single-canvas UI + quiet non-voice fallback)`.
 
 Business-intelligence track (after K08): K19 → K20 and K21 (independent) → K22 → K23 (advisor, built on all of them), where K22 also holds the five-step demo scenario. None of it changes L1–L8: reads are pure, and no reminder is sent without an owner's tap.
 
