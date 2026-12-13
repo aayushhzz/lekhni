@@ -1,7 +1,7 @@
 // Model routing: one row per AI task. A task names the model it wants and one fallback. resolveModel picks the first
 // one the server has installed, or null (the caller then falls back to the deterministic parser and says so).
 // Change a row here and the test in routing.test.ts checks it still names an installed model.
-export const TASKS = ["intent", "chat", "suggest", "embed"] as const;
+export const TASKS = ["intent", "chat", "suggest", "embed", "advisor"] as const;
 export type ModelTask = (typeof TASKS)[number];
 
 export interface Route {
@@ -29,6 +29,12 @@ export const ROUTES: Record<ModelTask, Route> = {
     fallback: "qwen3:4b-instruct",
     timeoutMs: 10000,
     why: "Picks one of the history candidates for a customer. Only chooses among given options.",
+  },
+  advisor: {
+    model: "qwen3:8b",
+    fallback: "qwen3:4b-instruct",
+    timeoutMs: 12000,
+    why: "Picks, ranks and phrases K23 suggestions from a context pack of ids and computed facts. Never computes a figure.",
   },
   embed: {
     model: "nomic-embed-text",

@@ -9,7 +9,9 @@
 - Fine-tuning is a post-pilot option (§9). It needs consented, anonymised pilot data that does not exist yet.
 
 ## 2. Context pack (pure, built by code)
-`buildContextPack(state, customers, items, commitments, reminders, config, now) → ContextPack`. No clock, no fetch, no model. Same input, same output. Integer paise only (L1).
+`buildContextPack(state, customers, items, commitments, collections, cash, now, config?, briefingConfig?) → ContextPack`. No clock, no fetch, no model. Same input, same output. Integer paise only (L1). `cash` is the K22 owner-entered figure (added to the signature; K22 alerts need it). Names are not in the pack: `nameLookup(customers)` gives the executor-side map.
+**Built in K23 (this step):** overdue, health, cash shortage, unset-tax count, no-open-commitment facts.
+**Deferred (no §4 rule reads them yet):** item movement facts (`item:slow:*`) and the per-customer payment pattern (median days to pay, paid-after-reminder count). Add them with the rule that needs them.
 - `facts[]`: each `{ id, kind, subject, values, evidenceIds }`, where `id` is stable, for example `overdue:cust_12`, `health:collections`, `cash:2026-12-20`, `item:slow:atta`.
 - Sources: K19 briefing and health signals, K19 overdue list, K22 alerts, K21 reminder states, per-customer payment pattern (median days to pay, last payment date, count of paid-after-reminder), item movement (sold units per week, last sold date), open commitments.
 - Per-customer pattern uses only that customer's own entries. No cross-shop data, no benchmark, no market figure.

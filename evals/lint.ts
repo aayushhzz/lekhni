@@ -109,6 +109,28 @@ function lintCollections(doc: unknown): string[] {
   });
 }
 
+// K23 §8: advisor scenarios. A fixed shop, and the expected suggestion types, shown count and more count (rule floor).
+const ADVISOR_KEYS = ["id", "lang", "now", "customers", "entries", "commitments", "cash", "expect"];
+const ADVISOR_CUSTOMER_KEYS = ["id", "name", "phone", "consent"];
+const ADVISOR_ENTRY_KEYS = ["customerId", "kind", "amountPaise", "createdAt"];
+const ADVISOR_COMMITMENT_KEYS = ["label", "amountPaise", "dueDate", "paid"];
+const ADVISOR_EXPECT_KEYS = ["types", "shown", "more"];
+
+function lintAdvisor(doc: unknown): string[] {
+  if (!Array.isArray(doc)) return ["advisor.json must be a list"];
+  return doc.flatMap((s, i) => {
+    if (!isObj(s)) return [`advisor[${i}] is not an object`];
+    const where = `advisor[${i}] ${String(s.id)}`;
+    const out = unknownKeys(s, ADVISOR_KEYS, where);
+    if (Array.isArray(s.customers)) s.customers.forEach((c, k) => isObj(c) && out.push(...unknownKeys(c, ADVISOR_CUSTOMER_KEYS, `${where}.customers[${k}]`)));
+    if (Array.isArray(s.entries)) s.entries.forEach((e, k) => isObj(e) && out.push(...unknownKeys(e, ADVISOR_ENTRY_KEYS, `${where}.entries[${k}]`)));
+    if (Array.isArray(s.commitments)) s.commitments.forEach((c, k) => isObj(c) && out.push(...unknownKeys(c, ADVISOR_COMMITMENT_KEYS, `${where}.commitments[${k}]`)));
+    if (!isObj(s.expect)) return [...out, `${where}: expect must be an object`];
+    out.push(...unknownKeys(s.expect, ADVISOR_EXPECT_KEYS, `${where}.expect`));
+    return out;
+  });
+}
+
 // K22 §6: the demo flow. One seeded run, read in order by evals/demo.eval.test.ts.
 const DEMO_KEYS = ["id", "now", "shop", "customers", "entries", "commitments", "cashOnHand", "briefing", "ask", "record", "expect"];
 function lintDemo(doc: unknown): string[] {
@@ -123,6 +145,7 @@ export const SCENARIO_SCHEMAS: Record<string, (doc: unknown) => string[]> = {
   "conversation/conversation.json": lintConversation,
   "conversation/shop.json": lintShop,
   "ask/ask.json": lintAsk,
+  "advisor/advisor.json": lintAdvisor,
 };
 
 /** Lints one scenario file, given its path relative to evals/scenarios (e.g. "parse/parse.json"). */
