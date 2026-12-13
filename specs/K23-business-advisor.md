@@ -78,3 +78,15 @@ Runs on every model suggestion, before display:
 - No-write test: ledger and reminder state deep-equal before and after suggestions (S1).
 - Ranking test: dismissal and acceptance counters change order, never the facts.
 - Bake-off scenarios run with the fake transport in `npm run eval`, and the live-model run is a separate manual command. Paste the `EVAL x/y` line.
+
+## 11. UI (advisor card on the home screen)
+Rendered by `advisorCardHtml` in `src/ui/intelligence.ts`. Reads `Advice` (`shown`, `more`, `mode`) only. Rules S1 and L3 still apply: the card writes nothing; an action opens an existing flow after the owner's tap.
+- **U1 List and count:** at most 3 suggestions are listed. Each shows its type, its reason, one action button and one dismiss button. When `more` is above 0, the card shows the count of the rest.
+- **U2 Mode label:** `basic` shows "Verified Rules" and no model name, so the owner can see that the rule floor is in use (§5). `model` shows "AI · <model>". While loading it shows "Reasoning…".
+- **U3 Empty state:** with no suggestions the card says "All caught up" and lists nothing.
+- **U4 Only pure controls:** the card's buttons use only `advisor-act`, `advisor-dismiss` and `advisor-refresh`. No other write control.
+- **U5 Escaped text:** a reason containing markup is shown as text, never as HTML.
+
+## 12. UI checks
+- Test for each of U1 to U5 in `src/ui/advisorCard.test.ts`.
+- Visual check: the card at 360x780 in the browser pane on localhost, with at least one suggestion showing.

@@ -213,6 +213,7 @@ export function advisorCardHtml(advice: Advice, loading: boolean): string {
       </div>
     </div>
     ${cards}
+    ${advice.more > 0 ? `<p class="empty-note advisor-more">+${advice.more} more</p>` : ""}
   </div>`;
 }
 
