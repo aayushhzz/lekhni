@@ -33,6 +33,7 @@ Product reasoning and locked decisions: [../docs/DECISIONS.md](../docs/DECISIONS
 | K27 | [SMB presets and generalised onboarding](K27-smb-presets-and-onboarding.md) | agent | K02, K03, K08, K10, K24–K26 | 3 h |
 | K28 | [Local model routing and Kokoro-82M voice server](K28-local-model-routing-and-voice.md) | agent | K06, K20, K23 | 3 h |
 | K29 | [Voice-First SMB Command Center UI](K29-smb-command-center-ui.md) | agent | K19–K28 | 4 h |
+| K30 | [Voice entry for cash, payables and promises](K30-voice-cash-payable-promise.md) | agent | K21, K22, K24, K25, K29 | 3 h |
 
 ## Build order
 ```
