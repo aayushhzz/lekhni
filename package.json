@@ -6,6 +6,7 @@
     "test": "vitest run --exclude evals/parse.eval.test.ts --exclude evals/conversation.eval.test.ts --exclude evals/ask.eval.test.ts --exclude evals/collections.eval.test.ts --exclude evals/demo.eval.test.ts --exclude evals/advisor.eval.test.ts --exclude evals/voicenav.eval.test.ts",
     "eval": "vitest run --silent=false evals/parse.eval.test.ts evals/conversation.eval.test.ts evals/ask.eval.test.ts evals/collections.eval.test.ts evals/demo.eval.test.ts evals/advisor.eval.test.ts evals/voicenav.eval.test.ts",
     "gate": "node scripts/gate.mjs",
+    "pilot:sim": "PILOT_SIM_WRITE=1 vitest run evals/pilot-sim.test.ts",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

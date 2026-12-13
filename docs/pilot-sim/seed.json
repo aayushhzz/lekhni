@@ -1,0 +1,167 @@
+{
+  "_note": "SIMULATED, not a real pilot. Prices are public retail averages (see docs/pilot-sim/SOURCES.md, S1). Customers are invented. No real shop, customer or phone number. Item names are the spoken single-word forms; the multi-word probe is measured separately.",
+  "shop": {
+    "id": "sim-shop-1",
+    "prefix": "SIM",
+    "taxStatus": "unregistered"
+  },
+  "items": [
+    {
+      "name": "atta",
+      "aliases": [
+        "aata"
+      ],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 3856
+    },
+    {
+      "name": "chawal",
+      "aliases": [
+        "rice"
+      ],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 4729
+    },
+    {
+      "name": "chana",
+      "aliases": [],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 9654
+    },
+    {
+      "name": "arhar",
+      "aliases": [],
+      "unit": "kg",
+      "taxRatePercent": null,
+      "defaultPaise": null,
+      "hsn": null,
+      "pricePaiseSource": 13696
+    }
+  ],
+  "multiWordProbe": {
+    "item": "chana dal",
+    "pricePaiseSource": 9654
+  },
+  "customers": [
+    {
+      "id": "c01",
+      "code": "C01",
+      "name": "Anjali",
+      "phone": "sim-phone-01",
+      "consent": true
+    },
+    {
+      "id": "c02",
+      "code": "C02",
+      "name": "Bharat",
+      "phone": "sim-phone-02",
+      "consent": true
+    },
+    {
+      "id": "c03",
+      "code": "C03",
+      "name": "Chandni",
+      "phone": "sim-phone-03",
+      "consent": true
+    },
+    {
+      "id": "c04",
+      "code": "C04",
+      "name": "Dinesh",
+      "phone": "sim-phone-04",
+      "consent": true
+    },
+    {
+      "id": "c05",
+      "code": "C05",
+      "name": "Esha",
+      "phone": "sim-phone-05",
+      "consent": true
+    },
+    {
+      "id": "c06",
+      "code": "C06",
+      "name": "Firoz",
+      "phone": "sim-phone-06",
+      "consent": true
+    },
+    {
+      "id": "c07",
+      "code": "C07",
+      "name": "Geeta",
+      "phone": "sim-phone-07",
+      "consent": true
+    },
+    {
+      "id": "c08",
+      "code": "C08",
+      "name": "Harish",
+      "phone": "sim-phone-08",
+      "consent": true
+    },
+    {
+      "id": "c09",
+      "code": "C09",
+      "name": "Ila",
+      "phone": "sim-phone-09",
+      "consent": true
+    },
+    {
+      "id": "c10",
+      "code": "C10",
+      "name": "Jagdish",
+      "phone": "sim-phone-10",
+      "consent": true
+    },
+    {
+      "id": "c11",
+      "code": "C11",
+      "name": "Kavita",
+      "phone": null,
+      "consent": true
+    },
+    {
+      "id": "c12",
+      "code": "C12",
+      "name": "Lalit",
+      "phone": "sim-phone-12",
+      "consent": false
+    }
+  ],
+  "commitments": [
+    {
+      "label": "bijli bill",
+      "amountPaise": 120000,
+      "dueDate": "2026-12-16"
+    },
+    {
+      "label": "distributor udhaar",
+      "amountPaise": 500000,
+      "dueDate": "2026-12-18"
+    }
+  ],
+  "run": {
+    "startDay": "2026-11-30",
+    "days": 42,
+    "seed": 20261130
+  },
+  "payBehaviour": {
+    "_note": "SIM ASSUMPTION (not from a source): normal payers pay on about 1 day in 10 when they owe; slow payers on about 1 day in 200. Chosen so that some balances go 30+ days without payment, which is the reminder threshold.",
+    "normalPerDay": 0.1,
+    "slowPerDay": 0.005,
+    "slowPayers": [
+      "c04",
+      "c08",
+      "c11"
+    ]
+  }
+}
