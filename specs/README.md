@@ -22,6 +22,11 @@ Product reasoning and locked decisions: [../docs/DECISIONS.md](../docs/DECISIONS
 | K16 | [Contact sync (user-picked import)](K16-contact-sync.md) | agent | K03, K10, K11 | 4 h |
 | K17 | [Polish and revamp of rough edges](K17-polish-and-revamp.md) | agent | K08, K15, K16 | 6 h |
 | K18 | [Voice-native UI (everything by voice)](K18-voice-native-ui.md) | agent + founder | K05, K06, K08, K17 | 10 h |
+| K19 | [Morning briefing](K19-morning-briefing.md) | agent | K03, K05 | 3 h |
+| K20 | [Talk to your business (ask)](K20-talk-to-your-business.md) | agent | K03, K04, K05, K19 | 4 h |
+| K21 | [Collections workflow](K21-collections-workflow.md) | agent | K07, K10, K11, K15, K19 | 4 h |
+| K22 | [Problem detection and demo flow](K22-problem-detection.md) | agent | K19, K21 | 3 h |
+| K23 | [Business advisor (context-aware suggestions)](K23-business-advisor.md) | agent | K05, K19, K20, K21, K22 | 5 h |
 
 ## Build order
 ```
@@ -36,6 +41,8 @@ Critical path: K02 → K03 → K04 → K05 → K07 → K08 → K12. Start K06 me
 
 ## Post-pilot track (K15–K17)
 K16 (contacts) and K17 §1–§3, §6 (P1 items) come first, then K15 Phase A (`wa.me` links). K18 (voice-native UI) follows K17's P1 items and builds on K15/K16 for messages and contacts. K15 Phase B (Business API) waits for gate G7 and the pilot's answer on cost.
+
+Business-intelligence track (after K08): K19 → K20 and K21 (independent) → K22 → K23 (advisor, built on all of them), where K22 also holds the five-step demo scenario. None of it changes L1–L8: reads are pure, and no reminder is sent without an owner's tap.
 
 ## Cut line
 If the MVP is late at a 2-week mark: keep K04, K05, K03, K07 (basic PDF), K09 (basic outbox). Defer the item table UI, the family roles, and UPI QR. Never cut L1–L8 (DECISIONS §7).
