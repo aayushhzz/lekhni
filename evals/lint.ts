@@ -73,6 +73,27 @@ function lintShop(doc: unknown): string[] {
   return out;
 }
 
+// K25 §4: voicenav scenarios. A shared customer list, then utterances with the expected registry command.
+const VOICENAV_EXPECT_KEYS = ["command", "risk", "position", "arg", "customer"];
+
+function lintVoicenav(doc: unknown): string[] {
+  if (!isObj(doc)) return ["voicenav.json must be an object"];
+  const out = unknownKeys(doc, ["customers", "scenarios"], "voicenav.json");
+  if (Array.isArray(doc.customers)) {
+    doc.customers.forEach((c, i) => isObj(c) && out.push(...unknownKeys(c, ["id", "name"], `voicenav.customers[${i}]`)));
+  }
+  if (!Array.isArray(doc.scenarios)) return [...out, "voicenav.json: scenarios must be a list"];
+  doc.scenarios.forEach((s, i) => {
+    if (!isObj(s)) return out.push(`voicenav[${i}] is not an object`);
+    const where = `voicenav[${i}] ${String(s.id)}`;
+    out.push(...unknownKeys(s, ["id", "lang", "utterance", "expect"], where));
+    if (!["hi", "hinglish", "en"].includes(String(s.lang))) out.push(`${where}: lang must be hi, hinglish or en`);
+    if (!isObj(s.expect)) return out.push(`${where}: expect must be an object`);
+    out.push(...unknownKeys(s.expect, VOICENAV_EXPECT_KEYS, `${where}.expect`));
+  });
+  return out;
+}
+
 /** Schema per file under evals/scenarios. A file with no schema fails the lint. */
 /** Keys allowed in an ask scenario's `expect` (K20 §7). */
 export const ASK_EXPECT_KEYS = ["kind", "q", "valuePaise", "reason"];
@@ -146,6 +167,7 @@ export const SCENARIO_SCHEMAS: Record<string, (doc: unknown) => string[]> = {
   "conversation/shop.json": lintShop,
   "ask/ask.json": lintAsk,
   "advisor/advisor.json": lintAdvisor,
+  "voicenav/voicenav.json": lintVoicenav,
 };
 
 /** Lints one scenario file, given its path relative to evals/scenarios (e.g. "parse/parse.json"). */
