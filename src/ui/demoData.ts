@@ -225,7 +225,7 @@ export function buildDemoSaved(
     buildPurchaseBill({
       id: "demo-pur-1",
       shopId: preset.shop.id,
-      supplierName: businessType === "service" ? "3M Vinyl Distributors" : businessType === "retail" ? "Metro Cash & Carry" : "Havells India Dist.",
+      supplierName: businessType === "service" ? "3M Vinyl Distributors" : "Havells India Dist.",
       supplierGstin: "27AABCU9603R1ZM",
       invoiceNumber: "SUP-2041",
       invoiceDate: dateOnly(-4),
