@@ -11,7 +11,7 @@ Read first: `CLAUDE.md` (hard rules), `docs/DECISIONS.md` (locked decisions L1�
 - K03 ledger (append-only, reversals, bill issuing, cancellation): done.
 - K04 parser: done. `EVAL 34/34` (`npm run eval`).
 - Unit tests: 102/102 (`npm test`). Type-check clean.
-- K05 conversation engine: **not started. This is the next task.**
+- K05 conversation engine: done. `src/engine/` (pipeline, C1–C5, read-back, S1–S5). Conversation evals `EVAL 13/13`; C2 and C4 unit tests added in `src/engine/engine.test.ts`.
 - K06–K13 and the UI: not started.
 - Nothing is committed. `git init` was run, but there are no commits and no remote.
 - `npm run gate`: hard checks pass; 6 pilot gates pending (G1–G6, recorded in `docs/`).

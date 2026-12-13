@@ -69,6 +69,37 @@ describe("C1 cash sale and C5 new name for a cash sale", () => {
   });
 });
 
+describe("C2 one match is used and read back with the balance", () => {
+  it("a single match ('Priya ji') is read back by name with the balance, and no new customer is made", () => {
+    const c = ctxFactory("2026-11-29T10:00:00+05:30");
+    const s = newSession(shop, customers, items);
+    const turn = handle(s, "Priya ji ko ek kilo atta, 50 rupaye, udhaar", c.at("2026-11-29T10:00:00+05:30"));
+    expect(turn.outcome).toBe("readback");
+    expect(turn.reply).toContain("Priya");
+    expect(turn.session.pending?.kind).toBe("confirm");
+    expect(turn.session.customers).toHaveLength(customers.length);
+    expect(checkTurn(s, turn)).toEqual([]);
+  });
+});
+
+describe("C4 new name on credit opens a khata only after a yes", () => {
+  it("asks with the name as typed, creates nothing before yes, and 'nahi' leaves no customer and no entry", () => {
+    const c = ctxFactory("2026-11-29T10:00:00+05:30");
+    const s = newSession(shop, customers, items);
+    const asked = handle(s, "Naveen ko ek kilo atta, 50 rupaye, udhaar", c.at("2026-11-29T10:00:00+05:30"));
+    expect(asked.outcome).toBe("asked");
+    expect(asked.reply).toContain("Naveen");
+    expect(asked.session.pending?.kind).toBe("new_customer");
+    expect(asked.session.customers).toHaveLength(customers.length);
+    expect(checkTurn(s, asked)).toEqual([]);
+
+    const no = handle(asked.session, "nahi", c.at("2026-11-29T10:00:03+05:30"));
+    expect(no.session.customers).toHaveLength(customers.length);
+    expect(no.session.ledger.entries).toHaveLength(0);
+    expect(checkTurn(asked.session, no)).toEqual([]);
+  });
+});
+
 describe("C3 ambiguous customer never gets an entry", () => {
   it("asks with two details to tell them apart, and saves nothing", () => {
     const c = ctxFactory("2026-11-29T10:00:00+05:30");
