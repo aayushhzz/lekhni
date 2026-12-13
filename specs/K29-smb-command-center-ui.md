@@ -21,6 +21,7 @@
 
 ## 3. Checks
 - Unit tests (`src/ui/intelligence.test.ts`): `computeIntel` returns non-null briefing/alerts/suggestions for all 3 presets; `prepareReminderDraft` produces valid `wa.me` + UPI text only for consented overdue clients.
-- Voice command tests (`src/voice/commands.test.ts`): `briefing`, `cash_check`, `advise`, and `remind` phrases resolve deterministically.
+- Voice phrase tests (`src/ui/commandCenter.test.ts`): `briefing`, `cash_check`, `advise` phrases resolve through `matchVoiceIntel`; `Remind <client>` resolves one unambiguous client and opens a draft only for an overdue client. Placed in the UI layer, not `src/voice/commands.test.ts`, because these phrases route through `matchVoiceIntel`, not the K25 registry.
+- Pulse tests (`src/ui/commandCenter.test.ts`): the one-line pulse under the Orb is built from the top verified alert for all 3 presets, shows an all-clear with no alerts, escapes its text, and its tap phrase routes to intelligence.
 - Type-check & bundle: `npx tsc --noEmit` and `npm run build` pass with 0 errors.
 - Evals & unit suite: `npm test` and `npm run eval` pass.
