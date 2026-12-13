@@ -89,7 +89,28 @@ function lintAsk(doc: unknown): string[] {
   });
 }
 
+// K21 §8: collections scenarios. A fixed ledger and customer list, and the expected daily plan.
+const COLLECTIONS_KEYS = ["id", "now", "customers", "entries", "expect"];
+const COLLECTIONS_CUSTOMER_KEYS = ["id", "name", "phone", "consent"];
+const COLLECTIONS_ENTRY_KEYS = ["customerId", "kind", "amountPaise", "createdAt"];
+const COLLECTIONS_EXPECT_KEYS = ["queue", "noPhone", "more"];
+
+function lintCollections(doc: unknown): string[] {
+  if (!Array.isArray(doc)) return ["collections.json must be a list"];
+  return doc.flatMap((s, i) => {
+    if (!isObj(s)) return [`collections[${i}] is not an object`];
+    const where = `collections[${i}] ${String(s.id)}`;
+    const out = unknownKeys(s, COLLECTIONS_KEYS, where);
+    if (Array.isArray(s.customers)) s.customers.forEach((c, k) => isObj(c) && out.push(...unknownKeys(c, COLLECTIONS_CUSTOMER_KEYS, `${where}.customers[${k}]`)));
+    if (Array.isArray(s.entries)) s.entries.forEach((e, k) => isObj(e) && out.push(...unknownKeys(e, COLLECTIONS_ENTRY_KEYS, `${where}.entries[${k}]`)));
+    if (!isObj(s.expect)) return [...out, `${where}: expect must be an object`];
+    out.push(...unknownKeys(s.expect, COLLECTIONS_EXPECT_KEYS, `${where}.expect`));
+    return out;
+  });
+}
+
 export const SCENARIO_SCHEMAS: Record<string, (doc: unknown) => string[]> = {
+  "collections/collections.json": lintCollections,
   "parse/parse.json": lintParse,
   "conversation/conversation.json": lintConversation,
   "conversation/shop.json": lintShop,

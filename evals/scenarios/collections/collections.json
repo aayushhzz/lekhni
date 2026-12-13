@@ -1,0 +1,55 @@
+[
+  {
+    "id": "col-01-largest-first",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      { "id": "a", "name": "Test Ramesh", "phone": "+919812300001", "consent": true },
+      { "id": "b", "name": "Test Geeta", "phone": "+919812300002", "consent": true }
+    ],
+    "entries": [
+      { "customerId": "a", "kind": "credit_sale", "amountPaise": 30000, "createdAt": "2026-10-01T10:00:00+05:30" },
+      { "customerId": "b", "kind": "credit_sale", "amountPaise": 90000, "createdAt": "2026-10-02T10:00:00+05:30" }
+    ],
+    "expect": { "queue": ["b", "a"], "noPhone": [], "more": 0 }
+  },
+  {
+    "id": "col-02-no-consent-listed-not-queued",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      { "id": "a", "name": "Test Mohan", "phone": "+919812300003", "consent": false },
+      { "id": "b", "name": "Test Sita", "phone": null, "consent": false }
+    ],
+    "entries": [
+      { "customerId": "a", "kind": "credit_sale", "amountPaise": 40000, "createdAt": "2026-10-01T10:00:00+05:30" },
+      { "customerId": "b", "kind": "credit_sale", "amountPaise": 40000, "createdAt": "2026-10-01T10:00:00+05:30" }
+    ],
+    "expect": { "queue": [], "noPhone": ["a", "b"], "more": 0 }
+  },
+  {
+    "id": "col-03-paid-recently-not-overdue",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [{ "id": "a", "name": "Test Anita", "phone": "+919812300004", "consent": true }],
+    "entries": [
+      { "customerId": "a", "kind": "credit_sale", "amountPaise": 50000, "createdAt": "2026-10-01T10:00:00+05:30" },
+      { "customerId": "a", "kind": "payment", "amountPaise": -20000, "createdAt": "2026-12-10T10:00:00+05:30" }
+    ],
+    "expect": { "queue": [], "noPhone": [], "more": 0 }
+  },
+  {
+    "id": "col-04-below-minimum",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [{ "id": "a", "name": "Test Vikram", "phone": "+919812300005", "consent": true }],
+    "entries": [{ "customerId": "a", "kind": "credit_sale", "amountPaise": 3000, "createdAt": "2026-10-01T10:00:00+05:30" }],
+    "expect": { "queue": [], "noPhone": [], "more": 0 }
+  },
+  {
+    "id": "col-05-advance-held-not-queued",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [{ "id": "a", "name": "Test Lata", "phone": "+919812300006", "consent": true }],
+    "entries": [
+      { "customerId": "a", "kind": "credit_sale", "amountPaise": 20000, "createdAt": "2026-10-01T10:00:00+05:30" },
+      { "customerId": "a", "kind": "payment", "amountPaise": -30000, "createdAt": "2026-10-05T10:00:00+05:30" }
+    ],
+    "expect": { "queue": [], "noPhone": [], "more": 0 }
+  }
+]
