@@ -163,6 +163,20 @@ describe("unregistered and composition shops (K07 §1)", () => {
     expect(doc.gst.ready).toBe(false);
   });
 
+  it.each(["unregistered", "composition"] as const)("%s: each line rounds to the paisa and the total is the sum of rounded lines", (regime) => {
+    // 0.25 kg at ₹123.45/kg = 3086.25 paise → 3086; plus 5 kg at ₹300/kg = 150000 paise.
+    const doc = buildBillDocument({
+      shop: { ...regular, regime, gstin: null },
+      bill: issue([makeLine("Dal", 0.25, "kg", 12345, null), untaxed()]),
+      customer: noCustomer,
+      hsnByItem: {},
+    });
+    expect(doc.lines[0].linePaise).toBe(3086);
+    expect(doc.totals.totalPaise).toBe(153086);
+    expect(doc.totals.taxPaise).toBe(0);
+    expect(renderBillText(doc)).toContain("Total: ₹1,530.86");
+  });
+
   it("refuses a bill that carries tax when the shop is not registered", () => {
     expect(() => buildBillDocument({
       shop: { ...regular, regime: "composition" }, bill: issue([atta()]), customer: noCustomer, hsnByItem: {},
