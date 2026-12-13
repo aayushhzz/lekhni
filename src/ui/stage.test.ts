@@ -5,26 +5,29 @@ import { LABELS } from "./labels";
 
 const IDLE = { listening: false, speaking: false, ttsLoading: false, aiThinking: false, errorText: "" };
 
-describe("orb phase (K26 §1)", () => {
-  it("is off when nothing is happening", () => {
-    expect(orbPhase(IDLE)).toBe("off");
+describe("orb phase (K26 §1, from the K24 session phase)", () => {
+  it("is off when the session is off", () => {
+    expect(orbPhase("off")).toBe("off");
   });
 
-  it("listens while the mic is open", () => {
-    expect(orbPhase({ ...IDLE, listening: true })).toBe("listening");
+  it("listens while the mic is opening or open", () => {
+    expect(orbPhase("starting")).toBe("listening");
+    expect(orbPhase("listening")).toBe("listening");
+    expect(orbPhase("hearing")).toBe("listening");
   });
 
-  it("understands while the page is working on a sentence", () => {
-    expect(orbPhase({ ...IDLE, listening: true, aiThinking: true })).toBe("understanding");
+  it("understands from the segment until the reply starts or the turn ends", () => {
+    expect(orbPhase("understanding")).toBe("understanding");
+    expect(orbPhase("asking")).toBe("understanding");
+    expect(orbPhase("acting")).toBe("understanding");
   });
 
-  it("speaks while a reply plays or loads", () => {
-    expect(orbPhase({ ...IDLE, speaking: true })).toBe("speaking");
-    expect(orbPhase({ ...IDLE, ttsLoading: true })).toBe("speaking");
+  it("speaks while a reply plays", () => {
+    expect(orbPhase("speaking")).toBe("speaking");
   });
 
-  it("shows the recovery state for an error, ahead of everything else", () => {
-    expect(orbPhase({ ...IDLE, listening: true, speaking: true, errorText: "x" })).toBe("error");
+  it("shows the recovery state on error", () => {
+    expect(orbPhase("error")).toBe("error");
   });
 });
 
