@@ -2,6 +2,8 @@
 // Editorial Counter design system, live Voice Orb with automatic TTS speech synthesis,
 // 1-step onboarding with CSV/JSON inventory upload, contextual confirmation controls, and responsive split workspace.
 import { formatINR } from "../domain/money";
+import { buildMessage } from "../share/messages";
+import { whatsAppLink } from "../share/whatsapp";
 import type { Item, Lang, Session, TaxStatus } from "../engine/types";
 import { matchCustomers } from "../engine/resolve";
 import { balance, cancelBill, LedgerError, reverseEntry } from "../ledger/ledger";
@@ -1364,6 +1366,13 @@ function billView(s: Session, id: string): string {
        </div>`
     : "";
   const billKind = s.ledger.entries.find((e) => e.id === bill.entryId)?.kind;
+  // K15 §1.1: doc.customerPhone is set only when consent was recorded (L8), so it is the consent check here.
+  const waLink = bill.status === "issued" && doc.customerPhone
+    ? whatsAppLink(doc.customerPhone, true, buildMessage("bill", {
+      shopName: doc.shop.name, customerName: doc.customerName ?? undefined, billNumber: doc.number,
+      totalPaise: doc.totals.totalPaise, upiLink: doc.upiLink,
+    }, currentLang()))
+    : null;
   const heading = doc.shop.regime === "regular" && doc.gst.ready ? "TAX INVOICE" : "BILL / RECEIPT";
   const taxRows = doc.totals.taxPaise > 0
     ? `<div class="receipt-sub"><span>CGST + SGST</span><span>${esc(money(doc.totals.cgstPaise))} + ${esc(money(doc.totals.sgstPaise))}</span></div>`
@@ -1401,6 +1410,7 @@ function billView(s: Session, id: string): string {
     <div class="pair">
       <button class="btn-primary big" data-act="bill-pdf" data-id="${esc(bill.id)}">${esc(L("download_pdf"))}</button>
       <button class="btn-secondary big" data-act="share" data-id="${esc(bill.id)}">${esc(L("share"))}</button>
+      ${waLink ? `<a class="btn-secondary big" href="${esc(waLink)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
     </div>
     <details class="panel receipt-raw">
       <summary>${esc(L("raw_receipt"))}</summary>

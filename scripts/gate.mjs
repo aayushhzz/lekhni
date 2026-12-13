@@ -57,6 +57,7 @@ const gates = [
   ["G4", "speech provider measured and chosen", "docs/speech-measurement.md"],
   ["G5", "harness gate green on release build", "docs/release-gate.md"],
   ["G6", "offline test on a real phone passed", "docs/offline-test.md"],
+  ["G7", "WhatsApp templates approved and API pricing checked (before K15 Phase B)", "docs/pilot-review.md"],
 ];
 for (const [id, name, file] of gates) {
   const full = path.join(ROOT, file);
