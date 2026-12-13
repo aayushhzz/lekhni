@@ -13,7 +13,7 @@ import type { Actor } from "../auth/writes";
 import { whatsAppLink } from "../share/whatsapp";
 import { resolveItemTax, suggestTaxRate } from "../tax/suggest";
 import type { Customer, Item, Lang, Session, TaxStatus } from "../engine/types";
-import { balance, cancelBill, LedgerError, reverseEntry } from "../ledger/ledger";
+import { appendEntry, balance, cancelBill, LedgerError, reverseEntry } from "../ledger/ledger";
 import { checkBill, checkBillNumbers, checkBills, checkLedger, checkSingleShop } from "../ledger/invariants";
 import type { Bill, StoredEntry } from "../ledger/types";
 import { askAssistant, generateSuggestions } from "../ai/assistant";
@@ -22,7 +22,7 @@ import { advise, type Advice } from "../advisor/advise";
 import { recordOutcome } from "../advisor/memory";
 import { ask } from "../ask/ask";
 import { ollamaClient } from "../model/client";
-import { addCommitment, setCommitmentStatus } from "../problems/commitments";
+import { addCommitment, commitmentsOf, setCommitmentStatus } from "../problems/commitments";
 import { problemListHtml } from "../problems/render";
 import { runBarCommand, runBarCommandAsync, isBarShortcut, type BarResult } from "./agentBar";
 import {
@@ -80,10 +80,25 @@ import {
 } from "./state";
 import { DEFAULT_BUSINESS_TYPE, PRESET_CHOICES, starterItemsFor } from "../onboarding/presetChoice";
 import { itemsFromImport, parseImportFile, type ImportPreview } from "./inventory";
+import { analyzeAsCa, buildCaSnapshot, chatWithCaAgent, type CaChatTurn } from "../advisor/caAgent";
+import { caDashboardHtml } from "./caDashboard";
+import { buildCaExportPack } from "../export/caPack";
+import { buildPurchaseBill, isValidGstin, type PurchaseCategory } from "../purchases/purchases";
+import { checkCreditLimit, computeCustomerAging } from "../ledger/creditLimit";
+import { buildStatementDocument } from "../pdf/statementPdf";
+import {
+  parseBankCsv, parseUpiText, reconcileTransactions, speakableReconciliationBrief,
+  type ParsedBankTxn, type ReconciliationSummary,
+} from "../reconcile/reconcile";
+import {
+  processInboxMessage, speakableInboxBrief, summarizeInboxBatch,
+  type InboxChannel, type InboxItem, type RawInboxMessage,
+} from "../inbox/inbox";
+import { buildFollowupPlan, speakableFollowupPlan } from "../collections/followupAgent";
 
 type View =
   | { name: "home" } | { name: "talk" } | { name: "khata" } | { name: "customer"; id: string }
-  | { name: "bills" } | { name: "bill"; id: string } | { name: "setup" } | { name: "today" };
+  | { name: "bills" } | { name: "bill"; id: string } | { name: "setup" } | { name: "today" } | { name: "ca" };
 
 interface Line { who: "you" | "app"; text: string; time: string }
 interface SetupRow { name: string; unit: string; price: string; tax: string; hsn: string; confirmSuggestion?: boolean }
@@ -130,8 +145,14 @@ interface Ui {
   advisorKey: string;
   payableFormOpen: boolean;
   activeDraft: ReminderDraft | null;
+  caChat: CaChatTurn[];
+  caChatBusy: boolean;
+  caPurFormOpen: boolean;
+  reconciliation: ReconciliationSummary | null;
+  inboxItems: InboxItem[];
 }
 
+const INBOX_WORKER_URL = "https://lekhni-inbox.aayushacc5.workers.dev";
 const UNITS = ["kg", "g", "l", "ml", "pc", "dozen", "packet", "quintal"];
 const DRAFT_KEY = "lekhni.draft";
 const VOICE_KEY = "lekhni.voiceOut";
@@ -157,6 +178,7 @@ const ICO = {
   khata: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
   bill: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2H4z"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="12" y2="15"/></svg>`,
   chart: `<svg class="svg-ico" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`,
+  ca: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>`,
   gear: `<svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
   send: `<svg class="svg-ico" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
   back: `<svg class="svg-ico" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`,
@@ -272,6 +294,11 @@ const ui: Ui = {
   advisorKey: "",
   payableFormOpen: false,
   activeDraft: null,
+  caChat: [],
+  caChatBusy: false,
+  caPurFormOpen: false,
+  reconciliation: null,
+  inboxItems: [],
   entry: null,
 };
 
@@ -784,6 +811,10 @@ function runText(text: string): void {
   if (!s) { ui.view = { name: "setup" }; say(L("setup_needed"), "error"); render(); return; }
   if (clean === "") return;
   wispr.cancel();
+  if (ui.view.name === "ca" && !ui.entry) {
+    void runCaChat(s, clean);
+    return;
+  }
 
   // K30: a waiting voice entry takes haan or nahi. Any other sentence drops it and is read fresh.
   if (ui.entry) {
@@ -850,7 +881,7 @@ function readCurrentScreenAloud(s: Session, overrideView?: View): string {
   return accountantSummaryForScreen({
     session: s,
     profile: saved.profile,
-    view,
+    view: view.name === "ca" ? { name: "today" } : view,
     nowIso: nowCtx().now,
     dayKey: dayKeyOf(nowCtx()),
     lastReply: lastApp,
@@ -1387,6 +1418,51 @@ async function downloadBillPdf(s: Session, bill: Bill): Promise<void> {
   }
 }
 
+async function downloadStatementPdf(s: Session, customerId: string): Promise<void> {
+  if (!saved.profile) return;
+  const c = s.customers.find((x) => x.id === customerId);
+  if (!c) return;
+  try {
+    const [{ renderStatementPdf }, fontBytes] = await Promise.all([
+      import("../pdf/statementPdf"),
+      cachedFontBytes
+        ? Promise.resolve(cachedFontBytes)
+        : fetch(devanagariFontUrl).then((r) => r.arrayBuffer()).then((buf) => {
+          cachedFontBytes = new Uint8Array(buf);
+          return cachedFontBytes;
+        }),
+    ]);
+    const phone = phoneOf(saved.customerRecords ?? [], c.id);
+    const today = dayKeyOf(nowCtx());
+    const fromDate = `${today.slice(0, 4)}-04-01`;
+    const doc = buildStatementDocument({
+      shop: saved.profile,
+      ledger: s.ledger,
+      customerId: c.id,
+      customerName: c.name,
+      customerPhone: phone ? `***${phone.last4}` : null,
+      fromDate: fromDate > today ? `${Number(today.slice(0, 4)) - 1}-04-01` : fromDate,
+      toDate: today,
+      nowIso: nowCtx().now,
+      creditLimitPaise: saved.creditRules?.[c.id]?.creditLimitPaise ?? null,
+    });
+    const bytes = await renderStatementPdf(doc, fontBytes);
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `statement-${c.name.replace(/[^a-zA-Z0-9_-]+/g, "-")}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    say(L("pdf_ready"));
+    render();
+  } catch (err) {
+    say(err instanceof Error ? err.message : "Statement PDF failed", "error");
+    render();
+  }
+}
+
 function readSetupForm(form: HTMLFormElement): void {
   const f = new FormData(form);
   const v = (k: string) => String(f.get(k) ?? "");
@@ -1664,8 +1740,17 @@ function pendingCard(s: Session): string {
       : w.kind === "payment"
         ? `payment · ${w.customerName} · ${w.amountPaise} paise (${money(w.amountPaise)})`
         : `reversal · ${w.label} · ${w.amountPaise} paise`;
+    let limitBanner = "";
+    if (w.kind === "sale" && w.credit && w.customerId) {
+      const rule = saved.creditRules?.[w.customerId];
+      const chk = checkCreditLimit(s.ledger, w.customerId, w.totalPaise, rule, nowCtx().now);
+      if (chk.status !== "ok") {
+        limitBanner = `<p class="credit-guardrail ${chk.status}">⚠ Credit Guardrail: Projected due ${esc(money(chk.projectedBalancePaise))}${chk.limitPaise !== null ? ` / limit ${esc(money(chk.limitPaise))}` : ""}${chk.oldestOverdueDays > 0 ? ` · oldest unpaid ${chk.oldestOverdueDays}d` : ""}</p>`;
+      }
+    }
     return `<div class="action-card readback enter" role="alertdialog" aria-labelledby="rb">
       <div class="action-head"><span class="dot"></span><h2 id="rb">${esc(L("readback_title"))}</h2></div>
+      ${limitBanner}
       <p class="readback-text">${esc(p.prompt)}</p>
       <details class="xray-box"><summary>${esc(L("xray_title"))}</summary><code>${esc(xray)}</code></details>
       <div class="pair">
@@ -1779,6 +1864,7 @@ function sideNav(active: View["name"]): string {
     ["khata", "btn_khata", ICO.khata],
     ["bills", "btn_bill", ICO.bill],
     ["today", "btn_today", ICO.chart],
+    ["ca", "btn_ca", ICO.ca],
     ["setup", "btn_setup", ICO.gear],
   ];
   const navActive = active === "customer" ? "khata" : active === "bill" ? "bills" : active;
@@ -1856,7 +1942,8 @@ function floatingDock(s: Session): string {
 function browseStrip(view: View["name"]): string {
   const active = activeBrowseTab(view);
   const tabs = BROWSE_TABS.map((t) => `<button class="browse-tab${active === t ? " is-active" : ""}" data-act="go" data-to="${t}"${active === t ? ` aria-current="page"` : ""}>${esc(L(TAB_LABEL[t]))}</button>`).join("");
-  return `<nav class="browse-strip" aria-label="${esc(L("btn_khata"))}">${tabs}</nav>`;
+  const caBtn = `<button class="browse-tab${view === "ca" ? " is-active" : ""}" data-act="go" data-to="ca"${view === "ca" ? ` aria-current="page"` : ""}>${esc(L("btn_ca"))}</button>`;
+  return `<nav class="browse-strip" aria-label="${esc(L("btn_khata"))}">${tabs}${caBtn}</nav>`;
 }
 
 function talkView(s: Session): string {
@@ -1945,6 +2032,11 @@ function customerView(s: Session, id: string): string {
   const entries = mine.length === 0
     ? `<p class="empty-note">${esc(L("no_entries"))}</p>`
     : `<ul class="entries">${mine.map((e) => entryRow(e, reversed, billByEntry, s, c, runBal.get(e.id))).join("")}</ul>`;
+  const aging = computeCustomerAging(s.ledger, c.id, nowCtx().now);
+  const rule = saved.creditRules?.[c.id];
+  const creditCheck = checkCreditLimit(s.ledger, c.id, 0, rule, nowCtx().now);
+  const limitRupeesVal = rule?.creditLimitPaise !== null && rule?.creditLimitPaise !== undefined ? String(Math.round(rule.creditLimitPaise / 100)) : "";
+  const maxDaysVal = rule?.maxOverdueDays !== null && rule?.maxOverdueDays !== undefined ? String(rule.maxOverdueDays) : "";
   return `<section class="panel-stack enter">
     ${notice()}
     <div class="panel panel-stack">
@@ -1952,18 +2044,34 @@ function customerView(s: Session, id: string): string {
         <div>
           <span class="metric-label">${esc(c.name)}</span>
           <strong class="metric-val ${b > 0 ? "due-text" : b < 0 ? "adv-text" : ""}">${esc(balanceText(b))}</strong>
+          ${creditCheck.status !== "ok" ? `<div class="credit-guardrail ${creditCheck.status}">⚠ ${creditCheck.reasons.includes("limit_exceeded") ? "Over Credit Limit" : creditCheck.reasons.includes("overdue_days_exceeded") ? `Overdue ${creditCheck.oldestOverdueDays}d` : "Near Credit Limit"}</div>` : ""}
         </div>
         ${screenSpeakBtn()}
+      </div>
+      <div class="aging-strip">
+        <span>0–30d: <strong>${esc(money(aging.current0to30))}</strong></span>
+        <span>31–60d: <strong>${esc(money(aging.days31to60))}</strong></span>
+        <span>61–90d: <strong>${esc(money(aging.days61to90))}</strong></span>
+        <span>90+d: <strong>${esc(money(aging.days90Plus))}</strong></span>
       </div>
       <div class="pair">
         <button class="btn-primary" data-act="prefill" data-text="${esc(c.name)} ne ">${esc(L("payment_btn"))}</button>
         <button class="btn-secondary" data-act="prefill" data-text="${esc(c.name)} ko ">${esc(L("bill_btn"))}</button>
         <button class="btn-secondary" data-act="wa-statement" data-id="${esc(c.id)}">${esc(L("statement_btn"))}</button>
+        <button class="btn-secondary" data-act="cust-statement-pdf" data-id="${esc(c.id)}">Statement PDF</button>
       </div>
       ${b > 0 ? `<div class="wa-row">
         <button class="btn-secondary" data-act="wa-remind" data-id="${esc(c.id)}">${esc(L("wa_remind"))}</button>
         <span class="consent-pill">${c.phoneLast4 ? `Consent ···${esc(c.phoneLast4)}` : "No number stored (L7)"}</span>
       </div>` : ""}
+    </div>
+    <div class="panel panel-stack">
+      <h3>Credit Limit Guardrail</h3>
+      <form class="inline-form" data-form="credit-limit" data-id="${esc(c.id)}">
+        <input name="limitRupees" type="number" min="0" placeholder="Limit ₹ (e.g. 15000)" value="${esc(limitRupeesVal)}">
+        <input name="maxDays" type="number" min="0" placeholder="Max overdue days (e.g. 30)" value="${esc(maxDaysVal)}">
+        <button class="btn-primary" type="submit">${esc(L("save"))}</button>
+      </form>
     </div>
     ${customerEditHtml(s, c)}
     <div class="panel"><h2>${esc(L("entries"))}</h2>${entries}</div>
@@ -2482,8 +2590,51 @@ function setupView(s: Session | null): string {
 
 const TITLES: Record<View["name"], LabelKey> = {
   home: "home_title", talk: "talk_title", khata: "btn_khata", customer: "btn_khata",
-  bills: "bills_title", bill: "bills_title", setup: "setup_title", today: "today_title",
+  bills: "bills_title", bill: "bills_title", setup: "setup_title", today: "today_title", ca: "ca_title",
 };
+
+function caSnapshotNow(s: Session) {
+  const followupPlan = buildFollowupPlan({
+    shopName: saved.profile?.name ?? s.shop.id,
+    upiId: saved.profile?.upiId ?? null,
+    ledger: s.ledger,
+    customers: s.customers,
+    collections: saved.reminders ?? { events: [] },
+    creditRules: saved.creditRules ?? {},
+    nowIso: nowCtx().now,
+    lang: s.lang,
+  });
+  return buildCaSnapshot({
+    session: s,
+    shopName: saved.profile?.name ?? s.shop.id,
+    regime: regimeOf(s.shop.taxStatus),
+    purchases: saved.purchases ?? [],
+    commitments: saved.commitments ?? { events: [] },
+    cashOnHand: saved.cashOnHand ?? null,
+    creditRules: saved.creditRules ?? {},
+    nowIso: nowCtx().now,
+    reconciliation: ui.reconciliation,
+    inboxSummary: summarizeInboxBatch(ui.inboxItems),
+    followupPlan,
+  });
+}
+
+function caView(s: Session): string {
+  const snapshot = caSnapshotNow(s);
+  return `<section class="panel-stack enter">
+    ${notice()}
+    ${caDashboardHtml({
+      snapshot,
+      purchases: saved.purchases ?? [],
+      reconciliation: ui.reconciliation,
+      inboxItems: ui.inboxItems,
+      chatHistory: ui.caChat,
+      chatBusy: ui.caChatBusy,
+      purchaseFormOpen: ui.caPurFormOpen,
+      lang: s.lang,
+    })}
+  </section>`;
+}
 
 function siteFooter(): string {
   const lang = currentLang();
@@ -2524,6 +2675,7 @@ function render(): void {
     case "bills": body = s ? billsView(s) : setupView(null); break;
     case "bill": body = s ? billView(s, cur.id) : setupView(null); break;
     case "today": body = s ? todayView(s) : setupView(null); break;
+    case "ca": body = s ? caView(s) : setupView(null); break;
     case "setup": body = setupView(s); break;
   }
   const hasRail = s !== null;
@@ -2720,6 +2872,167 @@ document.addEventListener("click", (e) => {
         statementLines: statementLines(s.ledger.entries, c.id),
       }, currentLang());
       window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+      break;
+    }
+    case "cust-statement-pdf": {
+      if (saved.session) void downloadStatementPdf(saved.session, id);
+      break;
+    }
+    case "toggle-pur-form": {
+      ui.caPurFormOpen = !ui.caPurFormOpen;
+      render();
+      break;
+    }
+    case "set-pur-gstin": {
+      const raw = typeof window !== "undefined" ? window.prompt("Enter Supplier 15-digit GSTIN (e.g. 27AABCU9603R1ZM):") : null;
+      if (!raw) break;
+      const gstin = raw.trim().toUpperCase();
+      if (!isValidGstin(gstin)) {
+        say("Invalid GSTIN format (expected 15 characters like 27AABCU9603R1ZM).", "error");
+        render();
+        break;
+      }
+      saved = {
+        ...saved,
+        purchases: (saved.purchases ?? []).map((p) =>
+          p.id === id ? { ...p, supplierGstin: gstin, itcEligible: p.totalTaxPaise > 0 } : p
+        ),
+      };
+      persist();
+      say("Supplier GSTIN saved — ITC unlocked!");
+      render();
+      break;
+    }
+    case "ca-quick": {
+      const q = el.dataset.q ?? "";
+      if (q && saved.session && !ui.caChatBusy) void runCaChat(saved.session, q);
+      break;
+    }
+    case "ca-speak-brief": {
+      if (!saved.session) break;
+      const snap = caSnapshotNow(saved.session);
+      const top = analyzeAsCa(snap, saved.session.lang).slice(0, 3);
+      const spoken = top.map((i) => `${i.title}. ${i.actionHint}`).join(" ");
+      speakReply(spoken);
+      break;
+    }
+    case "ca-speak-turn": {
+      const txt = el.dataset.text ?? "";
+      if (txt) speakReply(txt);
+      break;
+    }
+    case "rec-sample": {
+      if (!saved.session) break;
+      const firstCust = saved.session.customers[0]?.name ?? "Ramesh Builders";
+      const sampleCsv = [
+        "Date,Narration,UTR,Debit,Credit",
+        `${dayKeyOf(nowCtx())},UPI/432198765432/${firstCust}/pay@okaxis,432198765432,,5000.00`,
+        `${dayKeyOf(nowCtx())},UPI/887766554433/UNKNOWN WALKIN,,1200.00`,
+        `${dayKeyOf(nowCtx())},NEFT/LOCAL FREIGHT/99887766,2500.00,`,
+      ].join("\n");
+      runReconciliation(saved.session, parseBankCsv(sampleCsv, dayKeyOf(nowCtx())));
+      break;
+    }
+    case "rec-speak": {
+      if (saved.session && ui.reconciliation) {
+        speakReply(speakableReconciliationBrief(ui.reconciliation, saved.session.lang));
+      }
+      break;
+    }
+    case "rec-confirm-one": {
+      const idx = Number(el.dataset.idx);
+      if (saved.session && Number.isInteger(idx)) postReconciledItems(saved.session, [idx]);
+      break;
+    }
+    case "rec-confirm-all": {
+      if (!saved.session || !ui.reconciliation) break;
+      const indices = ui.reconciliation.items
+        .map((it, i) => (!it.confirmed && it.matchedCustomerId && it.txn.direction === "credit" && it.status !== "duplicate" ? i : -1))
+        .filter((i) => i >= 0);
+      if (indices.length > 0) postReconciledItems(saved.session, indices);
+      break;
+    }
+    case "inbox-sample": {
+      if (!saved.session) break;
+      const firstCust = saved.session.customers[0]?.name ?? "Ramesh Builders";
+      const msgs: RawInboxMessage[] = [
+        {
+          id: newId(),
+          channel: "email",
+          sender: "Havells Billing",
+          subject: "Tax Invoice HD-2026-99",
+          body: "GSTIN: 27AABCU9603R1ZM Invoice No: HD-2026-99 Total Amount: Rs. 11,800.00 (18% GST)",
+          receivedAt: nowCtx().now,
+        },
+        {
+          id: newId(),
+          channel: "whatsapp",
+          sender: "Bank Alert",
+          body: `Credited Rs. 5,000.00 via UPI from ${firstCust} Ref 432198765432 on ${dayKeyOf(nowCtx())}`,
+          receivedAt: nowCtx().now,
+        },
+      ];
+      ingestInboxMessages(saved.session, msgs);
+      break;
+    }
+    case "inbox-speak": {
+      if (saved.session) {
+        speakReply(speakableInboxBrief(summarizeInboxBatch(ui.inboxItems), saved.session.lang));
+      }
+      break;
+    }
+    case "inbox-sync": {
+      if (saved.session) void syncLiveInbox(saved.session);
+      break;
+    }
+    case "inbox-post-all": {
+      if (saved.session) postInboxMatched(saved.session);
+      break;
+    }
+    case "followup-speak": {
+      if (!saved.session) break;
+      const snap = caSnapshotNow(saved.session);
+      if (snap.followupPlan) speakReply(speakableFollowupPlan(snap.followupPlan, saved.session.lang));
+      break;
+    }
+    case "followup-wa": {
+      const msg = el.dataset.msg ?? "";
+      if (msg) window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+      break;
+    }
+    case "ca-export": {
+      const s = saved.session;
+      if (!s || !saved.profile) break;
+      const pack = buildCaExportPack({
+        shopName: saved.profile.name,
+        gstin: saved.profile.gstin,
+        regime: regimeOf(s.shop.taxStatus),
+        ledger: s.ledger,
+        purchases: saved.purchases ?? [],
+        customers: s.customers,
+        creditRules: saved.creditRules ?? {},
+        nowIso: nowCtx().now,
+      });
+      const kind = el.dataset.kind;
+      const day = dayKeyOf(nowCtx());
+      const files: Record<string, { name: string; body: string; mime: string }> = {
+        gstr1: { name: `lekhni-gstr1-sales-${day}.csv`, body: pack.gstr1SalesCsv, mime: "text/csv" },
+        purchase: { name: `lekhni-purchase-itc-${day}.csv`, body: pack.purchaseItcCsv, mime: "text/csv" },
+        aging: { name: `lekhni-party-aging-${day}.csv`, body: pack.partyAgingCsv, mime: "text/csv" },
+        summary: { name: `lekhni-gst-summary-${day}.json`, body: pack.gstSummaryJson, mime: "application/json" },
+      };
+      const f = kind ? files[kind] : null;
+      if (!f) break;
+      const url = URL.createObjectURL(new Blob([f.body], { type: f.mime }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = f.name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      say(`Downloaded ${f.name}`);
+      render();
       break;
     }
     case "dup-open": ui.dup = null; goto({ name: "customer", id }); break;
@@ -3077,8 +3390,235 @@ document.addEventListener("paste", (e) => {
   wispr.handleInput({ value: text, inputType: "insertFromPaste", data: text });
 });
 
+async function syncLiveInbox(s: Session): Promise<void> {
+  try {
+    const res = await fetch(`${INBOX_WORKER_URL}/api/inbox`);
+    const data = (await res.json()) as { ok?: boolean; items?: RawInboxMessage[] };
+    if (!data.ok || !Array.isArray(data.items)) {
+      say("Could not read live inbox.", "error");
+      render();
+      return;
+    }
+    const existingIds = new Set(ui.inboxItems.map((i) => i.id.split("-csv-")[0].split("-sms-")[0]));
+    const fresh = data.items.filter((m) => !existingIds.has(m.id));
+    if (fresh.length === 0) {
+      say("Live inbox is up to date (0 new messages).");
+      render();
+      return;
+    }
+    ingestInboxMessages(s, fresh);
+  } catch (err) {
+    say(err instanceof Error ? err.message : "Live inbox sync failed", "error");
+    render();
+  }
+}
+
+function ingestInboxMessages(s: Session, msgs: RawInboxMessage[]): void {
+  const ctx = {
+    shopId: s.shop.id,
+    shopStateCode: saved.profile?.stateCode ?? null,
+    ledger: s.ledger,
+    customers: s.customers,
+    openCommitments: commitmentsOf(saved.commitments ?? { events: [] }).filter((c) => c.status === "open"),
+    existingUtrs: new Set(saved.reconciledUtrs ?? []),
+  };
+  const added = msgs.flatMap((m) => processInboxMessage(m, ctx));
+  ui.inboxItems = [...added, ...ui.inboxItems];
+  say(`Processed ${added.filter((i) => i.status !== "ignored").length} inbox item(s).`);
+  render();
+}
+
+function postInboxMatched(s: Session): void {
+  let ledger = s.ledger;
+  const purchases = [...(saved.purchases ?? [])];
+  const utrs = new Set(saved.reconciledUtrs ?? []);
+  let posted = 0;
+
+  ui.inboxItems = ui.inboxItems.map((it) => {
+    if (it.status !== "auto_matched") return it;
+    if (it.draftPurchase) {
+      purchases.push(it.draftPurchase);
+      posted++;
+      return { ...it, status: "posted" as const };
+    }
+    if (it.reconciled?.matchedCustomerId && it.reconciled.txn.direction === "credit") {
+      const t = it.reconciled.txn;
+      ledger = appendEntry(ledger, {
+        id: newId(),
+        shopId: s.shop.id,
+        customerId: it.reconciled.matchedCustomerId,
+        kind: "payment",
+        amountPaise: -t.amountPaise,
+        billId: null,
+        createdAt: `${t.date}T12:00:00+05:30`,
+        confirmedByUser: true,
+        source: "import",
+        note: t.utr ? `Inbox UTR:${t.utr}` : t.narration.slice(0, 60),
+        reversesEntryId: null,
+      });
+      if (t.utr) utrs.add(t.utr);
+      posted++;
+      return { ...it, status: "posted" as const };
+    }
+    return it;
+  });
+
+  if (posted > 0) {
+    saved = { ...saved, session: { ...s, ledger }, purchases, reconciledUtrs: [...utrs] };
+    persist();
+    say(`Posted ${posted} auto-matched inbox item(s).`);
+    render();
+  }
+}
+
+function runReconciliation(s: Session, txns: ParsedBankTxn[]): void {
+  const existingUtrs = new Set(saved.reconciledUtrs ?? []);
+  ui.reconciliation = reconcileTransactions({
+    txns,
+    ledger: s.ledger,
+    customers: s.customers,
+    openCommitments: commitmentsOf(saved.commitments ?? { events: [] }).filter((c) => c.status === "open"),
+    existingUtrs,
+  });
+  say(`Reconciled ${txns.length} bank/UPI entries.`);
+  render();
+}
+
+function postReconciledItems(s: Session, indices: number[]): void {
+  if (!ui.reconciliation) return;
+  let ledger = s.ledger;
+  const utrs = new Set(saved.reconciledUtrs ?? []);
+  const items = ui.reconciliation.items.slice();
+  let posted = 0;
+
+  for (const idx of indices) {
+    const it = items[idx];
+    if (!it || it.confirmed || !it.matchedCustomerId || it.txn.direction !== "credit") continue;
+    ledger = appendEntry(ledger, {
+      id: newId(),
+      shopId: s.shop.id,
+      customerId: it.matchedCustomerId,
+      kind: "payment",
+      amountPaise: -it.txn.amountPaise,
+      billId: null,
+      createdAt: `${it.txn.date}T12:00:00+05:30`,
+      confirmedByUser: true,
+      source: "import",
+      note: it.txn.utr ? `UPI/Bank UTR:${it.txn.utr}` : it.txn.narration.slice(0, 60),
+      reversesEntryId: null,
+    });
+    if (it.txn.utr) utrs.add(it.txn.utr);
+    items[idx] = { ...it, confirmed: true };
+    posted++;
+  }
+
+  if (posted > 0) {
+    saved = { ...saved, session: { ...s, ledger }, reconciledUtrs: [...utrs] };
+    ui.reconciliation = { ...ui.reconciliation, items };
+    persist();
+    say(`Posted ${posted} reconciled payment(s) to khata.`);
+    render();
+  }
+}
+
+async function runCaChat(s: Session, question: string): Promise<void> {
+  const q = question.trim();
+  if (!q) return;
+  ui.caChat = [...ui.caChat, { role: "user", text: q }];
+  ui.caChatBusy = true;
+  render();
+  const snap = caSnapshotNow(s);
+  const client = ui.aiConfig.provider === "ollama" ? ollamaClient() : null;
+  const reply = await chatWithCaAgent(q, snap, ui.caChat, { client });
+  ui.caChat = [
+    ...ui.caChat,
+    { role: "assistant", text: reply.answer, reasoning: reply.reasoning, mode: reply.mode },
+  ];
+  ui.caChatBusy = false;
+  render();
+  if (ui.voiceOut) speakReply(reply.answer);
+  const log = document.getElementById("ca-chat-log");
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
 document.addEventListener("submit", (e) => {
   const form = e.target as HTMLFormElement;
+  const act = form.dataset.act;
+  if (act === "ca-chat-form") {
+    e.preventDefault();
+    const input = form.querySelector<HTMLInputElement>("#ca-chat-input");
+    if (input && saved.session && !ui.caChatBusy) {
+      const q = input.value;
+      input.value = "";
+      void runCaChat(saved.session, q);
+    }
+    return;
+  }
+  if (act === "add-purchase-form") {
+    e.preventDefault();
+    const s = saved.session;
+    if (!s) return;
+    const supplierName = (form.querySelector<HTMLInputElement>("#pur-supplier")?.value ?? "").trim();
+    const supplierGstin = (form.querySelector<HTMLInputElement>("#pur-gstin")?.value ?? "").trim() || null;
+    const invoiceNumber = (form.querySelector<HTMLInputElement>("#pur-inv")?.value ?? "").trim();
+    const invoiceDate = (form.querySelector<HTMLInputElement>("#pur-date")?.value ?? "").trim();
+    const category = (form.querySelector<HTMLSelectElement>("#pur-cat")?.value ?? "stock") as PurchaseCategory;
+    const itemName = (form.querySelector<HTMLInputElement>("#pur-item")?.value ?? "").trim();
+    const qty = Math.max(1, Math.floor(Number(form.querySelector<HTMLInputElement>("#pur-qty")?.value ?? "1") || 1));
+    const taxablePaise = parseRupeesToPaise(form.querySelector<HTMLInputElement>("#pur-taxable")?.value ?? "");
+    const taxRatePercent = Number(form.querySelector<HTMLSelectElement>("#pur-rate")?.value ?? "18");
+    if (!supplierName || !invoiceNumber || !invoiceDate || !itemName || taxablePaise === null) {
+      say("Please fill all required purchase bill fields.", "error");
+      render();
+      return;
+    }
+    const bill = buildPurchaseBill({
+      id: newId(),
+      shopId: s.shop.id,
+      supplierName,
+      supplierGstin,
+      invoiceNumber,
+      invoiceDate,
+      category,
+      shopStateCode: saved.profile?.stateCode ?? null,
+      lines: [{ itemName, qty, taxablePaise, taxRatePercent }],
+      createdAt: nowCtx().now,
+    });
+    saved = { ...saved, purchases: [...(saved.purchases ?? []), bill] };
+    ui.caPurFormOpen = false;
+    persist();
+    say(bill.itcEligible ? "Purchase bill saved (ITC eligible)." : "Purchase bill saved (ITC blocked: add valid GSTIN).");
+    render();
+    return;
+  }
+  if (act === "rec-paste-form") {
+    e.preventDefault();
+    const s = saved.session;
+    if (!s) return;
+    const raw = form.querySelector<HTMLTextAreaElement>("#rec-sms-text")?.value ?? "";
+    const txns = raw.includes(",") && /date|narration|credit|debit/i.test(raw.split(/\r?\n/)[0] ?? "")
+      ? parseBankCsv(raw, dayKeyOf(nowCtx()))
+      : parseUpiText(raw, dayKeyOf(nowCtx()));
+    if (txns.length === 0) {
+      say("No valid bank CSV or UPI/SMS transactions found.", "error");
+      render();
+      return;
+    }
+    runReconciliation(s, txns);
+    return;
+  }
+  if (act === "inbox-paste-form") {
+    e.preventDefault();
+    const s = saved.session;
+    if (!s) return;
+    const channel = (form.querySelector<HTMLSelectElement>("#inb-channel")?.value ?? "email") as InboxChannel;
+    const sender = (form.querySelector<HTMLInputElement>("#inb-sender")?.value ?? "").trim() || "Sender";
+    const subject = (form.querySelector<HTMLInputElement>("#inb-subject")?.value ?? "").trim();
+    const body = (form.querySelector<HTMLTextAreaElement>("#inb-body")?.value ?? "").trim();
+    if (!body) { say("Paste an email or WhatsApp message first.", "error"); render(); return; }
+    ingestInboxMessages(s, [{ id: newId(), channel, sender, subject, body, receivedAt: nowCtx().now }]);
+    return;
+  }
   const kind = form.dataset.form;
   if (!kind) return;
   e.preventDefault();
@@ -3117,6 +3657,27 @@ document.addEventListener("submit", (e) => {
     recordPromise(remId, custId, promisedOn);
     say(`Promise recorded for ${promisedOn} — Cash Radar updated.`);
     render();
+  } else if (kind === "credit-limit") {
+    const custId = form.dataset.id ?? "";
+    if (!custId) return;
+    const fd = new FormData(form);
+    const limitRaw = String(fd.get("limitRupees") ?? "").trim();
+    const daysRaw = String(fd.get("maxDays") ?? "").trim();
+    const creditLimitPaise = limitRaw ? parseRupeesToPaise(limitRaw) : null;
+    const maxOverdueDays = daysRaw ? Math.max(0, Math.floor(Number(daysRaw))) : null;
+    saved = {
+      ...saved,
+      creditRules: {
+        ...(saved.creditRules ?? {}),
+        [custId]: {
+          creditLimitPaise,
+          maxOverdueDays: Number.isFinite(maxOverdueDays as number) ? maxOverdueDays : null,
+        },
+      },
+    };
+    persist();
+    say("Credit limit guardrail saved.");
+    render();
   }
 });
 
@@ -3138,6 +3699,22 @@ document.addEventListener("input", (e) => {
     ui.query = (t as HTMLInputElement).value;
     const body = document.getElementById("khata-body");
     if (body && saved.session) body.innerHTML = khataBodyHtml(saved.session);
+  }
+});
+
+document.addEventListener("change", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.id === "rec-csv-file" && t.files?.[0] && saved.session) {
+    const s = saved.session;
+    void t.files[0].text().then((txt) => {
+      const txns = parseBankCsv(txt, dayKeyOf(nowCtx()));
+      if (txns.length === 0) {
+        say("No valid rows found in CSV.", "error");
+        render();
+        return;
+      }
+      runReconciliation(s, txns);
+    });
   }
 });
 

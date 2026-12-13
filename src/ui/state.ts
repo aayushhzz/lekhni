@@ -10,6 +10,8 @@ import type { CollectionsState } from "../collections/state";
 import type { CommitmentState } from "../problems/commitments";
 import type { CashOnHand } from "../problems/detect";
 import type { AdvisorMemory } from "../advisor/memory";
+import type { PurchaseBill } from "../purchases/purchases";
+import type { CustomerCreditRule } from "../ledger/creditLimit";
 
 export type BusinessType = "trader" | "service";
 
@@ -36,6 +38,9 @@ export interface Saved {
   reminders?: CollectionsState;
   dismissedAlertIds?: string[];
   advisorMemory?: AdvisorMemory;
+  purchases?: PurchaseBill[];
+  creditRules?: Record<string, CustomerCreditRule>;
+  reconciledUtrs?: string[];
 }
 
 export interface KeyValueStore {
@@ -73,6 +78,9 @@ export function loadSaved(store: KeyValueStore | null): Saved {
       reminders: v.reminders ?? { events: [] },
       dismissedAlertIds: v.dismissedAlertIds ?? [],
       advisorMemory: v.advisorMemory ?? { byType: {}, bySubject: {}, dismissed: {} },
+      purchases: v.purchases ?? [],
+      creditRules: v.creditRules ?? {},
+      reconciledUtrs: v.reconciledUtrs ?? [],
     };
   } catch {
     return { session: null, profile: null };

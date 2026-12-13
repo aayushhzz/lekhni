@@ -1005,3 +1005,76 @@ body { padding-top: var(--agent-h, 0px); }
   border-color: var(--primary);
 }
 .sunao-card-btn[hidden] { display: none; }
+
+
+/* CA & Tax Dashboard, Reasoning Chat, Purchase Bills, Aging & Credit Guardrails */
+.ca-dash { display: flex; flex-direction: column; gap: 16px; }
+.ca-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.ca-kpi { background: var(--surface, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 14px; padding: 14px; }
+.ca-kpi-label { font-size: 12px; color: var(--muted, #6b7280); margin-bottom: 4px; }
+.ca-kpi-val { font-size: 20px; font-weight: 700; }
+.ca-kpi-sub { font-size: 12px; color: var(--muted, #6b7280); margin-top: 4px; }
+.tone-good { color: #15803d; }
+.tone-warn { color: #b45309; }
+.tone-crit { color: #b91c1c; }
+
+.ca-sec-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.ca-sec-title { margin: 0; font-size: 17px; }
+.ca-sec-sub { margin: 2px 0 0; font-size: 13px; color: var(--muted, #6b7280); }
+
+.ca-insight-list { display: flex; flex-direction: column; gap: 10px; }
+.ca-insight { border-left: 4px solid #d1d5db; padding: 10px 12px; border-radius: 8px; background: var(--bg-soft, #f9fafb); }
+.ca-insight.sev-critical { border-left-color: #dc2626; background: rgba(220, 38, 38, 0.06); }
+.ca-insight.sev-warning { border-left-color: #d97706; background: rgba(217, 119, 6, 0.06); }
+.ca-insight.sev-good { border-left-color: #16a34a; background: rgba(22, 163, 74, 0.06); }
+.ca-insight-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ca-cat { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: rgba(0,0,0,0.08); }
+.ca-insight-detail { margin: 0 0 4px; font-size: 13px; }
+.ca-insight-hint { margin: 0; font-size: 12px; color: var(--muted, #4b5563); font-weight: 500; }
+
+.ca-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ca-chip { font-size: 12px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border, #d1d5db); background: transparent; cursor: pointer; color: inherit; }
+.ca-chip:hover { background: var(--bg-soft, #f3f4f6); }
+.ca-chat-log { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding: 8px; border: 1px solid var(--border, #e5e7eb); border-radius: 10px; }
+.ca-chat-empty { font-size: 13px; color: var(--muted, #6b7280); padding: 12px; text-align: center; }
+.ca-turn { padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+.ca-turn-user { background: var(--bg-soft, #eef2ff); align-self: flex-end; max-width: 85%; }
+.ca-turn-assistant { background: var(--bg-soft, #f9fafb); align-self: flex-start; max-width: 92%; border: 1px solid var(--border, #e5e7eb); }
+.ca-turn-head { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; color: var(--muted, #6b7280); margin-bottom: 4px; }
+.ca-mode-pill { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+.ca-reasoning { font-size: 12px; color: var(--muted, #4b5563); margin-bottom: 6px; }
+.ca-reasoning ul { margin: 4px 0 0 16px; padding: 0; }
+.ca-chat-form { display: flex; gap: 8px; }
+.ca-chat-form input { flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border, #d1d5db); }
+
+.ca-pur-form { border: 1px solid var(--border, #e5e7eb); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+.ca-pur-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.ca-pur-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.ca-pur-actions { display: flex; gap: 8px; margin-top: 12px; }
+.ca-pur-list { display: flex; flex-direction: column; gap: 8px; }
+.ca-pur-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--border, #e5e7eb); border-radius: 10px; }
+.ca-pur-meta { display: flex; gap: 10px; font-size: 12px; color: var(--muted, #6b7280); margin-top: 2px; }
+.ca-pur-right { text-align: right; }
+.ca-pur-btns { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.ca-itc-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.ca-itc-badge.ok { background: rgba(22, 163, 74, 0.12); color: #15803d; }
+.ca-itc-badge.blocked { background: rgba(220, 38, 38, 0.12); color: #b91c1c; }
+
+.ca-export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.ca-export-grid button { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border, #d1d5db); background: var(--bg-soft, #f9fafb); cursor: pointer; font-weight: 600; font-size: 13px; }
+
+.aging-strip { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted, #4b5563); padding: 8px 10px; border-radius: 8px; background: var(--bg-soft, #f9fafb); }
+.credit-guardrail { font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; margin-top: 6px; }
+.credit-guardrail.exceeded { background: rgba(220, 38, 38, 0.12); color: #b91c1c; }
+.credit-guardrail.warning { background: rgba(217, 119, 6, 0.12); color: #b45309; }
+
+.ca-rec-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.ca-rec-inputs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ca-file-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border, #d1d5db); border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; background: var(--bg-soft, #f9fafb); }
+.ca-file-btn input { display: none; }
+.ca-rec-form textarea { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border, #d1d5db); font-family: inherit; font-size: 13px; }
+.ca-rec-summary { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--bg-soft, #f9fafb); margin-bottom: 10px; }
+.ca-rec-risks { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; background: rgba(217, 119, 6, 0.08); color: #92400e; font-size: 13px; margin-bottom: 10px; }
+.ca-stock-grid { display: flex; flex-direction: column; gap: 8px; }
+.ca-stock-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border, #e5e7eb); border-radius: 8px; font-size: 13px; }
+.ca-stock-nums { display: flex; align-items: center; gap: 8px; }
