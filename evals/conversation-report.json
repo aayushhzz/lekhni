@@ -1,6 +1,6 @@
 {
-  "passed": 14,
-  "total": 14,
+  "passed": 15,
+  "total": 15,
   "results": [
     {
       "id": "credit_sale_confirm",
@@ -44,6 +44,11 @@
     },
     {
       "id": "expired_write_is_dropped",
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "expired_question_then_new_sale_is_recorded",
       "passed": true,
       "failures": []
     },

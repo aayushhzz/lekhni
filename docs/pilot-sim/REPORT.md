@@ -5,9 +5,11 @@
 ## How the numbers were produced
 Every number below comes from one run of the script, `npm run pilot:sim` (`PILOT_SIM_WRITE=1 vitest run evals/pilot-sim.test.ts`). The run writes `docs/pilot-sim/results.json`. The run is deterministic (seed `20261130`), so repeating it gives the same numbers.
 
+This table is the rerun after the finding-1 fix (13 Dec 2026, command above). Before the fix the same script showed 24 sales lost to "expired" and a ₹400.00 reconciliation gap.
+
 Other checks run in the same session:
-- `npm test`: 1326 passed, 4 skipped (includes the K11 guard test and the new simulation's assertions).
-- `npm run eval`: parse 34/34, voicenav 94/94, collections 5/5, ask 18/18, conversation 14/14, advisor 30/30, demo 5/5.
+- `npm test`: 1336 passed, 4 skipped (includes the K11 guard test and the new simulation's assertions).
+- `npm run eval`: parse 34/34, voicenav 94/94, collections 5/5, ask 18/18, conversation 15/15, advisor 30/30, demo 5/5.
 - `npm run gate`: all hard checks pass. 8 pilot gates are still **pending**: G1 to G7 in `docs/pilot-review.md` and the tax-config check (G1). The simulation does not clear any of them.
 
 ## Run size
@@ -19,33 +21,33 @@ Other checks run in the same session:
 
 | Measure | Value | Source field |
 |---|---|---|
-| Sales phrases sent | 520 (176 on credit, 319 cash) | `sales.attempted`, `credit`, `cash` |
-| Phrases with no amount (sim-authored, to test "never guess") | 25; all 25 returned a clarify question | `sales.incompletePhrases`, `sales.tally.clarify` |
-| Read-backs shown | 471; total matched the amount meant in 471 of 471 | `sales.tally.readbacks`, `readbackAmountMatch` |
-| Sales saved | 471 (166 credit, 305 cash), total ₹1,02,928.00 | `sales.saved*`, `savedPaise` |
-| Sales lost to "expired" | 24 (see finding 1) | `sales.tally.otherOutcome.expired` |
-| Multi-word probe "chana dal" | 42 tries, 40 saved, 2 clarify | `multiWordProbe.tally` |
-| Payments saved | 35, total ₹4,650.00 | `payments.saved`, `paise` |
-| Undo phrase tried (once a week) | 6; 5 reversed, 1 clarify | `undo.attempted`, `saved` |
-| Ledger entries / bills | 551 entries; 512 bills, 510 issued, 2 cancelled | `ledger.entries`, `bills`, `billsIssued` |
+| Sales phrases sent | 484 (160 on credit, 298 cash) | `sales.attempted`, `credit`, `cash` |
+| Phrases with no amount (sim-authored, to test "never guess") | 26; all 26 returned a clarify question | `sales.incompletePhrases`, `sales.tally.clarify` |
+| Read-backs shown | 458; total matched the amount meant in 458 of 458 | `sales.tally.readbacks`, `readbackAmountMatch` |
+| Sales saved | 458 (160 credit, 298 cash), total ₹96,606.00 | `sales.saved*`, `savedPaise` |
+| Sales lost to "expired" | 0 after the fix (24 in the run before it; see finding 1) | `sales.tally.otherOutcome.expired` |
+| Multi-word probe "chana dal" | 42 tries, 42 saved, 0 clarify | `multiWordProbe.tally` |
+| Payments saved | 36, total ₹4,100.00 | `payments.saved`, `paise` |
+| Undo phrase tried (once a week) | 6; 6 reversed, 0 clarify | `undo.attempted`, `saved` |
+| Ledger entries / bills | 542 entries; 500 bills, 496 issued, 4 cancelled | `ledger.entries`, `bills`, `billsIssued` |
 | Invariant errors (append-only, integer paise, bill numbers never reused) | 0 | `ledger.invariantErrors` |
-| Outstanding at end, per ledger | ₹32,338.00 | `ledger.outstandingPaise` |
-| Outstanding, per the driver's own count | ₹31,938.00 | `ledger.expectedOutstandingPaise` |
-| **Difference (open, unreconciled)** | **₹400.00** | `ledger.outstandingCrossCheckDeltaPaise` |
+| Outstanding at end, per ledger | ₹31,652.00 | `ledger.outstandingPaise` |
+| Outstanding, per the driver's own count | ₹31,652.00 | `ledger.expectedOutstandingPaise` |
+| **Difference (open, unreconciled)** | **₹0.00** (was ₹400.00 before the fix; see finding 3) | `ledger.outstandingCrossCheckDeltaPaise` |
 | Morning briefings | 42 | `briefingStatusByDay` |
-| Problem alerts raised across mornings | cash shortage 15, overdue 6 (not de-duplicated) | `problemAlertsByCode` |
+| Problem alerts raised across mornings | cash shortage 15, overdue 20 (not de-duplicated) | `problemAlertsByCode` |
 | Customers overdue per day (max) | 3; eligible (phone, consent, ≥ ₹50) max 2 | `collections.maxOverdue*` |
-| Reminders queued per day (max) | 1; no-phone customer listed, never queued (max 1) | `collections.maxQueuedPerDay`, `maxNoPhonePerDay` |
-| Owner yes-taps on reminders | 2; share text copied into memory: 2 | `collections.ownerApprovals`, `shareOffers`, `textsHeldInMemory` |
+| Reminders queued per day (max) | 1; no-phone customer listed, never queued (max 2) | `collections.maxQueuedPerDay`, `maxNoPhonePerDay` |
+| Owner yes-taps on reminders | 1; share text copied into memory: 1 | `collections.ownerApprovals`, `shareOffers`, `textsHeldInMemory` |
 | Messages sent to anyone | 0 (see limits) | `collections.messagesSentOutsideApp` |
 | Owner commitments confirmed | 2 | `commitmentsConfirmed` |
 | Ask queries answered (fallback parser, no model) | 84 of 84 | `askOutcomes` |
 
 ## Findings
 
-1. **Sales lost after an unanswered question.** When a sale phrase has no amount, the engine asks, and the shopkeeper's next phrase arrives after the pending question has expired (10 minutes, S5), the engine replies "expired" and the new phrase is not recorded. This happened 24 times. The simulated gap between sales was about 75 minutes, so the expiry fired. Real counter timing could differ. This is a product gap to check against K05 before the pilot.
-2. **Multi-word item names.** In an earlier scratch check, not kept and not reproducible from the script, the item table names "chana dal" and "tur dal" returned `new_item` on several phrases. With single-word table names (`chana`, `arhar`), the spoken "chana dal" was recognised 40 times out of 42. The script keeps the single-word table and measures the probe every day. Whether the engine should match multi-word names is for the orchestrator to decide.
-3. **Reconciliation gap, open.** The ledger's own sums do not match the driver's count. By kind, the ledger holds ₹36,388.00 of credit sales (167 entries), the driver counted ₹36,188.00 (166 saved). The ledger holds −₹4,450.00 of payments (34 entries), the driver counted ₹4,650.00 (35 saved). The ledger's five reversal entries total +₹206.00, which the driver does not track by kind. The overall gap is ₹400.00. The cause is not yet known. It may be a driver counting error or an engine accounting issue around undo of a payment. The script records the difference and does not assert on it, so `npm test` stays green. **Do not treat the ledger as reconciled until this is explained.**
+1. **Sales lost after an unanswered question. Fixed (K05 §7 S5, decision of 13 Dec 2026).** When a sale phrase has no amount, the engine asks, and the shopkeeper's next phrase arrives after the pending question has expired (10 minutes, S5). Before the fix the engine replied "expired" and discarded the new phrase too: 24 sales lost. After the fix the reply says "Save nahi hua" and quotes the dropped question, and the new phrase is handled as a fresh turn, so it is read back and saved on a yes. The rerun shows 0 lost. The simulated gap between sales was about 75 minutes, so the expiry fired. Real counter timing could differ. Note: the seeded generator's draws depend on earlier outcomes, so the number of sales phrases in a run also moved (520 before, 484 after); compare lost counts, not totals.
+2. **Multi-word item names.** In an earlier scratch check, not kept and not reproducible from the script, the item table names "chana dal" and "tur dal" returned `new_item` on several phrases. With single-word table names (`chana`, `arhar`), the spoken "chana dal" was recognised 42 times out of 42 in the rerun (40 of 42 before the finding-1 fix; the two misses were the expiry case). The script keeps the single-word table and measures the probe every day. Whether the engine should match multi-word names is for the orchestrator to decide.
+3. **Reconciliation gap: open, not explained.** The run before the finding-1 fix showed a ₹400.00 gap between the ledger and the driver's count (by kind: a credit-sale and a payment mismatch, and reversals the driver does not track by kind). The rerun after the fix shows ₹0.00, but the cause of the earlier gap was not investigated, so it is not known whether the fix or the changed workload removed it. The script records the difference and does not assert on it, so `npm test` stays green. **Do not treat the ledger as reconciled until this is explained.**
 4. **Tax.** No item has a tax rate. Every bill is "tax not set" and none is marked GST-ready. The CBIC rate page fetched for this run had no rate table (see `SOURCES.md`, S2). No GST status is claimed.
 
 ## What the simulation cannot show

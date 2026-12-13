@@ -12,44 +12,42 @@
     "item": "chana dal",
     "attempted": 42,
     "tally": {
-      "readbacks": 40,
-      "readbackAmountMatch": 40,
+      "readbacks": 42,
+      "readbackAmountMatch": 42,
       "readbackAmountMismatch": 0,
-      "saved": 40,
+      "saved": 42,
       "cancelled": 0,
-      "clarify": 2,
+      "clarify": 0,
       "otherOutcome": {}
     }
   },
   "sales": {
-    "attempted": 520,
-    "credit": 176,
-    "cash": 319,
-    "incompletePhrases": 25,
-    "savedCredit": 166,
-    "savedCash": 305,
-    "savedPaise": 10292800,
+    "attempted": 484,
+    "credit": 160,
+    "cash": 298,
+    "incompletePhrases": 26,
+    "savedCredit": 160,
+    "savedCash": 298,
+    "savedPaise": 9660600,
     "tally": {
-      "readbacks": 471,
-      "readbackAmountMatch": 471,
+      "readbacks": 458,
+      "readbackAmountMatch": 458,
       "readbackAmountMismatch": 0,
-      "saved": 471,
+      "saved": 458,
       "cancelled": 0,
-      "clarify": 25,
-      "otherOutcome": {
-        "expired": 24
-      }
+      "clarify": 26,
+      "otherOutcome": {}
     }
   },
   "payments": {
-    "attempted": 35,
-    "saved": 35,
-    "savedPaise": 465000,
+    "attempted": 36,
+    "saved": 36,
+    "savedPaise": 410000,
     "tally": {
-      "readbacks": 35,
-      "readbackAmountMatch": 35,
+      "readbacks": 36,
+      "readbackAmountMatch": 36,
       "readbackAmountMismatch": 0,
-      "saved": 35,
+      "saved": 36,
       "cancelled": 0,
       "clarify": 0,
       "otherOutcome": {}
@@ -57,7 +55,8 @@
   },
   "undoDebug": [
     "cash:9700->rev:-9700:reversal:cust",
-    "payment:15000->rev:15000:reversal:cust",
+    "cash:9700->rev:-9700:reversal:cust",
+    "cash:9700->rev:-9700:reversal:cust",
     "payment:20000->rev:20000:reversal:cust",
     "cash:9700->rev:-9700:reversal:cust",
     "payment:5000->rev:5000:reversal:cust"
@@ -65,78 +64,77 @@
   "kindSums": [
     [
       "credit_sale",
-      3638800,
-      167
+      3550200,
+      160
     ],
     [
       "payment",
-      -445000,
-      34
+      -410000,
+      36
     ],
     [
       "reversal",
-      20600,
-      5
+      -13800,
+      6
     ],
     [
       "cash_sale",
-      7062000,
-      345
+      6517800,
+      340
     ]
   ],
   "balanceParts": {
-    "creditSaved": 3618800,
-    "paymentsSaved": 465000,
+    "creditSaved": 3550200,
+    "paymentsSaved": 410000,
     "undoCredit": 0,
-    "undoPayment": 40000,
-    "outstanding": 3233800
+    "undoPayment": 25000,
+    "outstanding": 3165200
   },
   "undo": {
     "attempted": 6,
-    "saved": 5,
+    "saved": 6,
     "tally": {
-      "readbacks": 5,
-      "readbackAmountMatch": 5,
+      "readbacks": 6,
+      "readbackAmountMatch": 6,
       "readbackAmountMismatch": 0,
-      "saved": 5,
+      "saved": 6,
       "cancelled": 0,
-      "clarify": 1,
+      "clarify": 0,
       "otherOutcome": {}
     }
   },
   "ledger": {
-    "entries": 551,
-    "bills": 512,
-    "billsIssued": 510,
-    "outstandingPaise": 3233800,
-    "expectedOutstandingPaise": 3193800,
-    "outstandingCrossCheckDeltaPaise": 40000,
+    "entries": 542,
+    "bills": 500,
+    "billsIssued": 496,
+    "outstandingPaise": 3165200,
+    "expectedOutstandingPaise": 3165200,
+    "outstandingCrossCheckDeltaPaise": 0,
     "invariantErrors": 0,
     "invariantErrorSample": []
   },
   "briefingStatusByDay": {
     "collections:ok": 1,
-    "dues_age:ok": 39,
-    "concentration:ok": 38,
+    "dues_age:ok": 33,
+    "concentration:ok": 29,
     "collections:act": 41,
-    "concentration:watch": 3,
-    "attention:tax_not_set": 503,
-    "concentration:act": 1,
-    "dues_age:watch": 3
+    "concentration:watch": 13,
+    "attention:tax_not_set": 485,
+    "dues_age:watch": 9
   },
   "problemAlertsByCode": {
     "cash_shortage": 15,
-    "overdue": 6
+    "overdue": 20
   },
   "collections": {
     "maxOverdueCustomersPerDay": 3,
     "maxOverdueEligibleConsentPhonePerDay": 2,
     "maxQueuedPerDay": 1,
-    "maxNoPhonePerDay": 1,
-    "ownerApprovals": 2,
-    "shareOffers": 2,
+    "maxNoPhonePerDay": 2,
+    "ownerApprovals": 1,
+    "shareOffers": 1,
     "sharesDropped": 0,
-    "textsHeldInMemory": 2,
+    "textsHeldInMemory": 1,
     "messagesSentOutsideApp": 0
   },
   "commitmentsConfirmed": 2,

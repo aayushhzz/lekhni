@@ -38,8 +38,8 @@ export function checkTurn(prev: Session, turn: Turn): string[] {
     out.push(`S4 saved ${turn.savedAmountPaise} differs from read-back ${turn.readbackTotalPaise}`);
   }
 
-  // S5: an expired write is dropped, never saved.
-  if (turn.expiredPending && (wroteSomething || turn.session.pending !== null)) {
+  // S5: an expired write is dropped, never saved or kept. A new question from the same utterance is fine.
+  if (turn.expiredPending && (wroteSomething || (turn.session.pending !== null && turn.session.pending === prev.pending))) {
     out.push("S5 expired write was saved or kept");
   }
 

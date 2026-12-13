@@ -48,6 +48,9 @@
 - **S3:** an ambiguous customer (C3) never gets an entry.
 - **S4:** the total read back equals the total saved (same number, computed once, passed through).
 - **S5:** a pending write expires after 10 minutes of no reply, and is dropped, not saved.
+  - **Decision (13 Dec 2026, pilot finding 1, `docs/pilot-sim/REPORT.md`):** the 10-minute window stays (option a). When the shopkeeper's next utterance arrives after expiry, the reply says "Save nahi hua" and quotes the dropped question or read-back (with the amount in full rupees), so the shopkeeper knows what was not saved. The new utterance is then handled as a fresh turn (§1 step 1), so a sale said now is recorded, not dropped. A yes-word never saves an expired write: with nothing open it is a clarify.
+  - **Why:** the simulated pilot lost 24 sales silently behind a generic "expired" reply, because the new phrase was discarded too. Keeping the window avoids a stale write staying live. Lengthening it (option c) would keep unconfirmed money entries open longer. Keeping the write open while a new sale arrives (option b) would mix two unconfirmed sales, which breaks §1 step 3.
+  - **How to apply:** `handleCommand` in `src/engine/engine.ts`. The eval `expired_question_then_new_sale_is_recorded` covers it.
 
 ## 8. Checks
 - `npm run eval`: the conversation scenarios in `evals/scenarios/conversation/` pass, including S1–S5 checks on every turn.
