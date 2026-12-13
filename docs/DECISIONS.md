@@ -53,7 +53,7 @@ The product only works if the shopkeeper uses it daily. Distribution plan:
 ## 8. Open decisions (need the pilot to answer)
 - **Speech provider:** cloud speech (for example Sarvam, which handles Hinglish) versus the phone's built-in speech. This depends on accuracy and cost per shop per month (K06). Decide after measuring on 5 real shopkeepers' recordings.
 - **Hosting:** shops need offline use, so the app is a mobile web app with local storage and a sync server. A native Android app is a later decision.
-- **WhatsApp:** the WhatsApp Business API needs approval and per-message cost. Start with the share sheet (the phone's own share), and decide on the API after the pilot.
+- **WhatsApp:** the WhatsApp Business API needs approval and per-message cost. Plan (K15): Phase A uses `wa.me` links from the shop's own phone; Phase B (Business API) is decided after the pilot and gate G7. Automated messages need a separate opt-in and default to off.
 - **Pricing:** the fee hypothesis in §6 is untested.
 
 ## 9. Sources to verify before any external claim

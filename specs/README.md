@@ -18,6 +18,10 @@ Product reasoning and locked decisions: [../docs/DECISIONS.md](../docs/DECISIONS
 | K11 | [Privacy and security](K11-privacy-security.md) | agent + lawyer | K03, K09, K10 | 2 h + legal |
 | K12 | [Pilot and launch](K12-pilot-launch.md) | founder | K04–K11 | 3 weeks |
 | K14 | [Final-product design, onboarding & voice UX](K14-design-and-voice-ux.md) | agent + founder | K08, K06, K12 | post-pilot |
+| K15 | [WhatsApp: share links, then Business API](K15-whatsapp.md) | agent + founder | K07, K10, K16 | A: 3 h, B: 6 h + approvals |
+| K16 | [Contact sync (user-picked import)](K16-contact-sync.md) | agent | K03, K10, K11 | 4 h |
+| K17 | [Polish and revamp of rough edges](K17-polish-and-revamp.md) | agent | K08, K15, K16 | 6 h |
+| K18 | [Voice-native UI (everything by voice)](K18-voice-native-ui.md) | agent + founder | K05, K06, K08, K17 | 10 h |
 
 ## Build order
 ```
@@ -29,6 +33,9 @@ K13 harness is built alongside K03 and runs on every step.
 ```
 
 Critical path: K02 → K03 → K04 → K05 → K07 → K08 → K12. Start K06 measurement and the accountant and lawyer reviews now, since they run on calendar time, not build time.
+
+## Post-pilot track (K15–K17)
+K16 (contacts) and K17 §1–§3, §6 (P1 items) come first, then K15 Phase A (`wa.me` links). K18 (voice-native UI) follows K17's P1 items and builds on K15/K16 for messages and contacts. K15 Phase B (Business API) waits for gate G7 and the pilot's answer on cost.
 
 ## Cut line
 If the MVP is late at a 2-week mark: keep K04, K05, K03, K07 (basic PDF), K09 (basic outbox). Defer the item table UI, the family roles, and UPI QR. Never cut L1–L8 (DECISIONS §7).

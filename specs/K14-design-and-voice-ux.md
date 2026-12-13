@@ -1,7 +1,7 @@
 # K14 — Final-Product Design, Zero-Friction Onboarding & Conversational Voice AI
 
 **Goal:** elevate Lekhni from a functional test UI into a high-craft, voice-first Indian kirana product with unmistakable visual taste, one-step onboarding, and natural spoken AI responses — without ever compromising hard rules L1–L8.
-**Depends on:** K08, K06, K12 (pilot learnings). **Status:** planned for post-pilot / final product build.
+**Depends on:** K08, K06, K12 (pilot learnings). **Status:** planned for post-pilot / final product build. Voice behaviour and layout are refined by [K18](K18-voice-native-ui.md), which wins on any conflict.
 
 ---
 
