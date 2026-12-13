@@ -22,6 +22,7 @@ import { ask } from "../ask/ask";
 import { renderBriefing } from "../briefing/briefing";
 import { ollamaClient } from "../model/client";
 import { addCommitment, setCommitmentStatus } from "../problems/commitments";
+import { demoStepsHtml, problemListHtml } from "../problems/render";
 import { runBarCommand, runBarCommandAsync, isBarShortcut, type BarResult } from "./agentBar";
 import {
   advisorCardHtml, briefingCardHtml, cashRadarHtml, computeIntel, ensureAdvisorMemory, matchVoiceIntel,
@@ -1460,6 +1461,8 @@ function homeView(s: Session): string {
 
       ${snap ? briefingCardHtml(snap.briefing, s.lang) : ""}
       ${snap ? cashRadarHtml(saved, snap, ui.payableFormOpen) : ""}
+      ${snap ? problemListHtml(snap.detection, snap.names, s.lang) : ""}
+      ${snap ? demoStepsHtml({ salesPaise: snap.briefing.salesPaise, detection: snap.detection, names: snap.names, lang: s.lang }) : ""}
       ${advice ? advisorCardHtml(advice, ui.advisorLoading) : ""}
       ${ui.activeDraft ? reminderDraftModalHtml(ui.activeDraft, dayKeyOf(nowCtx())) : ""}
 
@@ -2456,6 +2459,12 @@ document.addEventListener("click", (e) => {
       } else if (opens === "item_view") {
         goto({ name: "setup" });
       }
+      break;
+    }
+    case "draft-reminder": {
+      // K22 §5: opens the K21 draft only. Nothing is sent from here; the owner approves it in the draft.
+      ui.activeDraft = prepareReminderDraft(saved, id, nowCtx().now);
+      render();
       break;
     }
     case "draft-close": {
