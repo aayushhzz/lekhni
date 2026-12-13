@@ -533,6 +533,7 @@ export const NON_VOICE_ACTIONS: Readonly<Record<string, string>> = {
   "notice-dismiss": "notice banner dismiss; tap only",
   "onb-back": "onboarding step navigation; tap only",
   "onb-next": "onboarding step navigation; tap only",
+  "onb-preset": "onboarding business-type card; picked by tap, not by a spoken command",
   "onb-test-voice": "onboarding microphone test button; a speech check, not a command",
   "prefill": "fills the composer text; typing fallback",
   "rename-open": "opens the rename form; typing path",

@@ -27,3 +27,8 @@
 - Intelligence trigger tests: each preset produces non-zero `totalOutstandingPaise`, at least one `cash_shortage` alert, and at least one `overdue` alert.
 - Label parity test (`src/ui/ui.test.ts`): every key in `LABELS` exists in `hi`, `hinglish`, and `en`.
 - `npm test` and `npm run build` pass.
+
+## Build notes (K27 implementation)
+- Preset item seeds (tax rate, HSN, demo price) live in `src/config/presetSeeds.ts` with `verifiedOn: null`. They are illustrative demo values, not verified rates; `src/ui/presets.ts` copies them. CLAUDE.md rule 5.
+- Onboarding step 1 shows the three preset cards (`onb-preset`) above the business name. The starter catalog (step 2) and the saved business type (first save) follow the chosen card. Logic: `src/onboarding/presetChoice.ts`.
+- Demo workspaces in `src/ui/demoData.ts` keep their own invented ledger amounts and customers as test fixtures; they are not presets and are not reviewed values.
