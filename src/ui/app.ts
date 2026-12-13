@@ -3,9 +3,10 @@
 // 1-step onboarding with CSV/JSON inventory upload, contextual confirmation controls, and responsive split workspace.
 import { formatINR } from "../domain/money";
 import { buildMessage } from "../share/messages";
+import { shareText } from "../share/textShare";
+import { addCustomerOutcome, daysSinceLastPayment, runningBalances, statementLines } from "./customerRules";
 import { whatsAppLink } from "../share/whatsapp";
 import type { Item, Lang, Session, TaxStatus } from "../engine/types";
-import { matchCustomers } from "../engine/resolve";
 import { balance, cancelBill, LedgerError, reverseEntry } from "../ledger/ledger";
 import { checkBill, checkBillNumbers, checkBills, checkLedger, checkSingleShop } from "../ledger/invariants";
 import type { Bill, StoredEntry } from "../ledger/types";
@@ -73,6 +74,7 @@ interface Ui {
   voiceOut: boolean;
   theme: "light" | "dark" | null;
   notice: string | null;
+  dup: { existingId: string; name: string } | null;   // K17 §2.2: a name that already exists, until the user picks
   lang: Lang;
   setupRows: SetupRow[];
   setupDraft: SetupDraft;
@@ -166,7 +168,7 @@ function readAiConfig(): AiConfig {
   try {
     const raw = storage()?.getItem(AI_CFG_KEY);
     if (raw) return JSON.parse(raw) as AiConfig;
-  } catch { /* default */ }
+  } catch { /* why: stored JSON is unreadable, so the default setting applies */ }
   // 100% zero-key open-source local model (Ollama qwen3:4b-instruct) with instant offline fallback.
   return { provider: "ollama", model: "qwen3:4b-instruct", baseUrl: "http://127.0.0.1:11434" };
 }
@@ -174,7 +176,7 @@ function readTtsConfig(): TtsConfig {
   try {
     const raw = storage()?.getItem(TTS_CFG_KEY);
     if (raw) return JSON.parse(raw) as TtsConfig;
-  } catch { /* default */ }
+  } catch { /* why: stored JSON is unreadable, so the default setting applies */ }
   return { mode: "edge-tts", serverUrl: DEFAULT_EDGE_TTS_URL, voiceId: DEFAULT_VOICE_ID };
 }
 function readWisprAutoSend(): boolean {
@@ -194,6 +196,7 @@ const ui: Ui = {
   voiceOut: readVoiceOut(),
   theme: readTheme(),
   notice: null,
+  dup: null,
   lang: "hinglish",
   setupRows: [],
   setupDraft: draftFromSaved(),
@@ -260,7 +263,7 @@ async function bootSync(): Promise<void> {
   try {
     const kept = await navigator.storage?.persist?.();
     if (kept === false) { storageKept = false; render(); }
-  } catch { /* unsupported browser: no warning */ }
+  } catch { /* why: this browser has no speech API, so there is nothing to warn about */ }
 }
 
 /** K09 §4: the whole saved state as a JSON file the owner keeps. */
@@ -276,7 +279,7 @@ function downloadBackup(): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function writeDraft(text: string): void {
-  try { storage()?.setItem(DRAFT_KEY, text); } catch { /* ok */ }
+  try { storage()?.setItem(DRAFT_KEY, text); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
 }
 
 function currentLang(): Lang { return saved.session?.lang ?? ui.lang; }
@@ -317,7 +320,7 @@ function playTone(freq: number, ms = 90): void {
     osc.start();
     osc.stop(ac.currentTime + ms / 1000);
     setTimeout(() => void ac.close().catch(() => {}), ms + 60);
-  } catch { /* audio optional */ }
+  } catch { /* why: speech is optional (L7); typing still works without audio */ }
 }
 
 function speakReply(text: string): void {
@@ -457,7 +460,7 @@ function applyBarResult(r: BarResult, clean: string): void {
           break;
         case "set_voice":
           ui.voiceOut = nav.enabled;
-          try { storage()?.setItem(VOICE_KEY, ui.voiceOut ? "1" : "0"); } catch { /* ok */ }
+          try { storage()?.setItem(VOICE_KEY, ui.voiceOut ? "1" : "0"); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
           if (!ui.voiceOut) { ttsEngine.stop(); ui.speaking = false; ui.ttsState = "idle"; }
           render();
           if (ui.voiceOut) spoken = currentLang() === "hi" ? "आवाज़ चालू हो गई है।" : "Voice is on.";
@@ -465,7 +468,7 @@ function applyBarResult(r: BarResult, clean: string): void {
         case "set_theme":
           ui.theme = nav.theme;
           applyTheme(ui.theme);
-          try { storage()?.setItem(THEME_KEY, ui.theme); } catch { /* ok */ }
+          try { storage()?.setItem(THEME_KEY, ui.theme); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
           render();
           break;
         case "load_demo":
@@ -666,14 +669,15 @@ function endMic(reason: "user" | "idle"): void {
   render();
 }
 
-function addCustomer(name: string): void {
+function addCustomer(name: string, force = false): void {
   const s = saved.session;
   if (!s) return;
-  const clean = name.trim();
-  if (clean === "") { ui.notice = L("need_name"); render(); return; }
-  if (matchCustomers(s.customers, clean).length > 0) { ui.notice = `${clean}: ${L("udhaar")}`; render(); return; }
-  const c = { id: newId(), name: clean, phoneLast4: null, lastVisit: null };
+  const r = addCustomerOutcome(s.customers, name, newId, force);
+  if (r.kind === "empty") { ui.notice = L("need_name"); render(); return; }
+  if (r.kind === "duplicate") { ui.dup = { existingId: r.existingId, name: r.name }; ui.notice = null; render(); return; }
+  const c = r.customer;
   saved = { ...saved, session: { ...s, customers: [...s.customers, c] } };
+  ui.dup = null;
   ui.newOpen = false;
   ui.notice = null;
   persist();
@@ -717,15 +721,17 @@ function cancelSavedBill(billId: string, reason: string): void {
 }
 
 async function shareBill(text: string): Promise<void> {
-  try {
-    if (typeof navigator.share === "function") {
-      await navigator.share({ text });
-      return;
-    }
-    await navigator.clipboard.writeText(text);
-    ui.notice = label(currentLang(), "copied");
-    render();
-  } catch { /* ok */ }
+  const nav = navigator;
+  const r = await shareText(text, {
+    share: typeof nav.share === "function" ? (d) => nav.share(d) : undefined,
+    copy: (t) => nav.clipboard.writeText(t),
+  });
+  if (r === "cancelled") return;
+  if (r === "shared") ui.notice = null;
+  else if (r === "copied") ui.notice = L("copied");
+  else if (r === "share_failed_copied") ui.notice = L("share_failed_copied");
+  else ui.notice = L("share_failed");
+  render();
 }
 
 let cachedFontBytes: Uint8Array | null = null;
@@ -1238,12 +1244,32 @@ function khataRows(s: Session): string {
     .sort((a, b) => b.b - a.b || a.c.name.localeCompare(b.c.name));
   if (list.length === 0) return `<li class="empty-note">—</li>`;
   return list.map(({ c, b }) =>
-    `<li><button class="ledger-row" data-act="customer" data-id="${esc(c.id)}"><span class="row-name">${esc(c.name)}</span><span class="badge ${b > 0 ? "due" : b < 0 ? "adv" : "zero"}">${esc(balanceText(b))}</span></button></li>`).join("");
+    `<li><button class="ledger-row" data-act="customer" data-id="${esc(c.id)}"><span class="row-name">${esc(c.name)}</span><span class="badge ${b > 0 ? "due" : b < 0 ? "adv" : "zero"}">${esc(balanceText(b))}</span>${b > 0 ? `<small class="row-sub">${esc(lastPaidText(s, c.id))}</small>` : ""}</button></li>`).join("");
+}
+
+/** K17 §2.5: "last payment: N din pehle", from the ledger only. */
+function lastPaidText(s: Session, customerId: string): string {
+  const days = daysSinceLastPayment(s.ledger.entries, customerId, nowCtx().now);
+  return days === null ? L("no_payment_yet") : L("last_paid").replace("{n}", String(days));
+}
+
+/** K17 §2.2: the name already exists. The user picks the existing khata, or a separate one by an explicit tap. */
+function dupHtml(s: Session): string {
+  if (!ui.dup) return "";
+  const existing = s.customers.find((c) => c.id === ui.dup?.existingId);
+  return `<div class="panel panel-stack" role="status">
+      <p>${esc(L("dup_name"))}${existing ? ` — <strong>${esc(existing.name)}</strong>` : ""}</p>
+      <div class="pair">
+        <button class="btn-primary" data-act="dup-open" data-id="${esc(ui.dup.existingId)}">${esc(L("dup_open"))}</button>
+        <button class="btn-secondary" data-act="dup-new">${esc(L("dup_new"))}</button>
+      </div>
+    </div>`;
 }
 
 function khataView(s: Session): string {
   return `<section class="panel-stack enter">
     ${notice()}
+    ${dupHtml(s)}
     <div class="toolbar">
       <label class="sr" for="search">${esc(L("search"))}</label>
       <input id="search" type="search" placeholder="${esc(L("search"))}" value="${esc(ui.query)}" autocomplete="off">
@@ -1265,9 +1291,10 @@ function customerView(s: Session, id: string): string {
   const reversed = new Set(s.ledger.entries.flatMap((e) => (e.reversesEntryId ? [e.reversesEntryId] : [])));
   const billByEntry = new Map(s.ledger.bills.map((bl) => [bl.entryId, bl]));
   const mine = s.ledger.entries.filter((e) => e.customerId === c.id).slice().reverse();
+  const runBal = runningBalances(s.ledger.entries, c.id);
   const entries = mine.length === 0
     ? `<p class="empty-note">${esc(L("no_entries"))}</p>`
-    : `<ul class="entries">${mine.map((e) => entryRow(e, reversed, billByEntry, s, c)).join("")}</ul>`;
+    : `<ul class="entries">${mine.map((e) => entryRow(e, reversed, billByEntry, s, c, runBal.get(e.id))).join("")}</ul>`;
   return `<section class="panel-stack enter">
     ${notice()}
     <div class="panel panel-stack">
@@ -1278,6 +1305,7 @@ function customerView(s: Session, id: string): string {
       <div class="pair">
         <button class="btn-primary" data-act="prefill" data-text="${esc(c.name)} ne ">${esc(L("payment_btn"))}</button>
         <button class="btn-secondary" data-act="prefill" data-text="${esc(c.name)} ko ">${esc(L("bill_btn"))}</button>
+        <button class="btn-secondary" data-act="wa-statement" data-id="${esc(c.id)}">${esc(L("statement_btn"))}</button>
       </div>
       ${b > 0 ? `<div class="wa-row">
         <button class="btn-secondary" data-act="wa-remind" data-id="${esc(c.id)}">${esc(L("wa_remind"))}</button>
@@ -1288,7 +1316,7 @@ function customerView(s: Session, id: string): string {
   </section>`;
 }
 
-function entryRow(e: StoredEntry, reversed: Set<string>, billByEntry: Map<string, Bill>, s: Session, c: { id: string; name: string }): string {
+function entryRow(e: StoredEntry, reversed: Set<string>, billByEntry: Map<string, Bill>, s: Session, c: { id: string; name: string }, bal?: number): string {
   const KIND: Record<string, string> = { credit_sale: "udhaar", cash_sale: "cash", payment: "payment", reversal: "ulta" };
   const kind = KIND[e.kind] ?? e.kind;
   const sign = e.amountPaise < 0 ? "−" : e.kind === "reversal" ? "" : "+";
@@ -1315,6 +1343,7 @@ function entryRow(e: StoredEntry, reversed: Set<string>, billByEntry: Map<string
       <div><span class="entry-kind">${esc(kind)}</span> <span class="entry-when">${esc(when)}</span></div>
       <div class="entry-amt">${sign}${esc(money(Math.abs(e.amountPaise)))}${isReversed ? ` · ${esc(L("cancelled"))}` : ""}</div>
     </div>
+    ${bal === undefined ? "" : `<div class="entry-bal">${esc(balanceText(bal))}</div>`}
     ${action}
   </li>`;
 }
@@ -1730,7 +1759,7 @@ document.addEventListener("click", (e) => {
     case "bar-toggle": ui.barOpen = !ui.barOpen; renderBar(); break;
     case "toggle-voice": {
       ui.voiceOut = !ui.voiceOut;
-      try { storage()?.setItem(VOICE_KEY, ui.voiceOut ? "1" : "0"); } catch { /* ok */ }
+      try { storage()?.setItem(VOICE_KEY, ui.voiceOut ? "1" : "0"); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
       if (!ui.voiceOut) {
         ttsEngine.stop();
         ui.speaking = false;
@@ -1743,7 +1772,7 @@ document.addEventListener("click", (e) => {
       const currentlyDark = ui.theme === "dark" || (ui.theme === null && typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
       ui.theme = currentlyDark ? "light" : "dark";
       applyTheme(ui.theme);
-      try { storage()?.setItem(THEME_KEY, ui.theme); } catch { /* ok */ }
+      try { storage()?.setItem(THEME_KEY, ui.theme); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
       render();
       break;
     }
@@ -1782,23 +1811,33 @@ document.addEventListener("click", (e) => {
       if (!s || !c || !saved.profile) break;
       const due = balance(s.ledger, c.id);
       if (due <= 0) break;
-      const upi = saved.profile.upiId && isValidUpiId(saved.profile.upiId)
-        ? `\nUPI: ${upiPayLink({ upiId: saved.profile.upiId, payeeName: saved.profile.name, amountPaise: due, billNumber: `KHATA-${c.name}` })}`
-        : "";
-      const lang = currentLang();
-      const hasJi = /\bji$/i.test(c.name.trim()) || /जी$/.test(c.name.trim());
-      const callName = lang === "hi" ? (hasJi ? c.name : `${c.name} जी`) : lang === "hinglish" ? (hasJi ? c.name : `${c.name} ji`) : c.name;
-      const msg = lang === "hi"
-        ? `नमस्ते ${callName},\n${saved.profile.name} पर आपका बकाया ${money(due)} है। कृपया सुविधा अनुसार भुगतान करें। धन्यवाद!${upi}`
-        : lang === "en"
-          ? `Namaste ${callName},\nFriendly reminder from ${saved.profile.name}: your pending khata balance is ${money(due)}. Thank you!${upi}`
-          : `Namaste ${callName},\n${saved.profile.name} par aapka udhaar baaki ${money(due)} hai. Kripya suvidha anusar payment kar dein. Dhanyavaad!${upi}`;
+      // K17 §1.2: the K15 reminder text, with the balance read from the ledger right now.
+      const upiLink = saved.profile.upiId && isValidUpiId(saved.profile.upiId)
+        ? upiPayLink({ upiId: saved.profile.upiId, payeeName: saved.profile.name, amountPaise: due, billNumber: `KHATA-${c.name}` })
+        : null;
+      const msg = buildMessage("reminder", { shopName: saved.profile.name, customerName: c.name, balancePaise: due, upiLink }, currentLang());
       void navigator.clipboard?.writeText(msg).catch(() => {});
       ui.notice = L("wa_copied");
       render();
       window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
       break;
     }
+    case "wa-statement": {
+      // K17 §1.3: the last 10 entries and the balance, from the ledger now.
+      const s = saved.session;
+      const c = s?.customers.find((x) => x.id === id);
+      if (!s || !c || !saved.profile) break;
+      const msg = buildMessage("statement", {
+        shopName: saved.profile.name,
+        customerName: c.name,
+        balancePaise: balance(s.ledger, c.id),
+        statementLines: statementLines(s.ledger.entries, c.id),
+      }, currentLang());
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+      break;
+    }
+    case "dup-open": ui.dup = null; goto({ name: "customer", id }); break;
+    case "dup-new": addCustomer(ui.dup?.name ?? "", true); break;
     case "load-starter": {
       const form = el.closest("form");
       if (form) readSetupForm(form as HTMLFormElement);
@@ -1937,7 +1976,7 @@ document.addEventListener("click", (e) => {
     case "toggle-wispr": {
       ui.wisprAutoSend = !ui.wisprAutoSend;
       wispr.setEnabled(ui.wisprAutoSend);
-      try { storage()?.setItem(WISPR_KEY, ui.wisprAutoSend ? "1" : "0"); } catch { /* ok */ }
+      try { storage()?.setItem(WISPR_KEY, ui.wisprAutoSend ? "1" : "0"); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
       render();
       break;
     }
