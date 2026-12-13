@@ -3,6 +3,10 @@ import { matchCustomers } from "../engine/resolve";
 import type { Customer } from "../engine/types";
 import type { StoredEntry } from "../ledger/types";
 import { formatINR } from "../domain/money";
+import { savePhone, type ConsentRecord } from "../consent/consent";
+import type { Actor } from "../auth/writes";
+import type { CustomerRecord } from "../shop/shop";
+import { AuthError } from "../auth/types";
 
 export type AddCustomerOutcome =
   | { kind: "empty" }
@@ -51,4 +55,63 @@ export function statementLines(entries: StoredEntry[], customerId: string): stri
   return entries
     .filter((e) => e.customerId === customerId)
     .map((e) => `${e.createdAt.slice(0, 10)} ${KIND[e.kind] ?? e.kind} ${e.amountPaise < 0 ? "-" : ""}${formatINR(Math.abs(e.amountPaise), { alwaysPaise: true })}`);
+}
+
+export type KhataChip = "all" | "due" | "adv" | "today";
+
+/** K17 §2.4: filter chip, then search over name, aliases and the last 4 digits; sorted by balance due, biggest first. */
+export function khataFilter(
+  customers: Customer[], balanceOf: (customerId: string) => number, chip: KhataChip, query: string, today: string,
+): { customer: Customer; balance: number }[] {
+  const q = query.trim().toLowerCase();
+  const digits = query.replace(/\D/g, "");
+  return customers
+    .map((customer) => ({ customer, balance: balanceOf(customer.id) }))
+    .filter(({ customer: c, balance: b }) => {
+      if (chip === "due" && b <= 0) return false;
+      if (chip === "adv" && b >= 0) return false;
+      if (chip === "today" && c.lastVisit !== today) return false;
+      if (q === "") return true;
+      if (c.name.toLowerCase().includes(q)) return true;
+      if ((c.aliases ?? []).some((a) => a.toLowerCase().includes(q))) return true;
+      return digits.length === 4 && c.phoneLast4 === digits;
+    })
+    .sort((a, b) => b.balance - a.balance || a.customer.name.localeCompare(b.customer.name));
+}
+
+export type RenameOutcome = { kind: "empty" } | { kind: "same" } | { kind: "renamed"; customer: Customer };
+
+/** K17 §2.3: rename keeps the id (so the ledger is untouched) and keeps the old name as an alias. Not a ledger entry. */
+export function renameOutcome(c: Customer, rawName: string): RenameOutcome {
+  const name = rawName.trim();
+  if (name === "") return { kind: "empty" };
+  if (name === c.name) return { kind: "same" };
+  const aliases = c.aliases ?? [];
+  const next = aliases.includes(c.name) ? aliases : [...aliases, c.name];
+  return { kind: "renamed", customer: { ...c, name, aliases: next } };
+}
+
+export type PhoneOutcome =
+  | { kind: "saved"; phone: string; phoneLast4: string; consent: ConsentRecord }
+  | { kind: "blocked"; reason: "consent_required" | "bad_phone" };
+
+/**
+ * K17 §2.1: saves a phone through K16's savePhone, so the consent rule is enforced there, not only in the form.
+ * `consentTicked` is the "customer ne bataya" tick; `nowIso` is the time the tick is recorded.
+ */
+export function savePhoneOutcome(actor: Actor, c: Customer, rawPhone: string, consentTicked: boolean, nowIso: string): PhoneOutcome {
+  const record: CustomerRecord = {
+    id: c.id, shopId: actor.shopId, name: c.name, phone: null, consent: null, deletedAt: null,
+    source: "typed", aliases: c.aliases ?? [], contactRef: null, whatsappOptIn: null,
+  };
+  try {
+    const [out] = savePhone(actor, [record], c.id, rawPhone, consentTicked ? { given: true, at: nowIso } : null);
+    if (!out.phone || !out.consent) return { kind: "blocked", reason: "bad_phone" };
+    return { kind: "saved", phone: out.phone, phoneLast4: out.phone.slice(-4), consent: out.consent };
+  } catch (err) {
+    if (err instanceof AuthError && (err.code === "consent_required" || err.code === "bad_phone")) {
+      return { kind: "blocked", reason: err.code };
+    }
+    throw err;
+  }
 }

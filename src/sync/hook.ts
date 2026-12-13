@@ -37,7 +37,8 @@ export async function openLocalStore(): Promise<Store> {
 export async function startSyncHook(opts: {
   store: Store;
   transport?: Transport;
-  onStatus: (s: OwnerStatus) => void;
+  /** The owner-facing status, and the raw sync state it came from (K17 §3.3 chip wording). */
+  onStatus: (s: OwnerStatus, raw: Pick<SyncState, "status" | "pending">) => void;
   now?: () => number;
   listenOnline?: boolean;
 }): Promise<SyncHook> {
@@ -66,7 +67,7 @@ export async function startSyncHook(opts: {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     const s: SyncState = await engine.syncOnce();
-    opts.onStatus(ownerStatus(s));
+    opts.onStatus(ownerStatus(s), s);
     if (s.retryAt !== null) timer = setTimeout(() => void serial(runSync), Math.max(0, s.retryAt - now()));
   };
 
