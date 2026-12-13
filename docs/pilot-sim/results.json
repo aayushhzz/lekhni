@@ -2,143 +2,262 @@
   "label": "SIMULATED, not a real pilot",
   "run": {
     "startDay": "2026-11-30",
-    "days": 42,
+    "days": 120,
     "seed": 20261130,
     "shops": 1,
-    "customers": 12,
-    "items": 4
+    "customers": 40,
+    "items": 12
   },
   "multiWordProbe": {
     "item": "chana dal",
-    "attempted": 42,
+    "attempted": 120,
     "tally": {
-      "readbacks": 42,
-      "readbackAmountMatch": 42,
+      "readbacks": 93,
+      "readbackAmountMatch": 93,
       "readbackAmountMismatch": 0,
-      "saved": 42,
+      "saved": 93,
       "cancelled": 0,
-      "clarify": 0,
-      "otherOutcome": {}
+      "clarify": 27,
+      "otherOutcome": {},
+      "clarifyByIntent": {
+        "asked:sale": 27
+      }
     }
   },
   "sales": {
-    "attempted": 484,
-    "credit": 160,
-    "cash": 298,
-    "incompletePhrases": 26,
-    "savedCredit": 160,
-    "savedCash": 298,
-    "savedPaise": 9660600,
+    "attempted": 3642,
+    "credit": 1249,
+    "cash": 2201,
+    "incompletePhrases": 192,
+    "savedCredit": 1019,
+    "savedCash": 1859,
+    "savedPaise": 65883700,
     "tally": {
-      "readbacks": 458,
-      "readbackAmountMatch": 458,
+      "readbacks": 2878,
+      "readbackAmountMatch": 2878,
       "readbackAmountMismatch": 0,
-      "saved": 458,
+      "saved": 2878,
       "cancelled": 0,
-      "clarify": 26,
-      "otherOutcome": {}
+      "clarify": 764,
+      "otherOutcome": {},
+      "clarifyByIntent": {
+        "asked:sale": 764
+      }
     }
   },
   "payments": {
-    "attempted": 36,
-    "saved": 36,
-    "savedPaise": 410000,
+    "attempted": 417,
+    "saved": 314,
+    "savedPaise": 3860000,
     "tally": {
-      "readbacks": 36,
-      "readbackAmountMatch": 36,
+      "readbacks": 314,
+      "readbackAmountMatch": 314,
       "readbackAmountMismatch": 0,
-      "saved": 36,
+      "saved": 314,
       "cancelled": 0,
-      "clarify": 0,
-      "otherOutcome": {}
+      "clarify": 103,
+      "otherOutcome": {},
+      "clarifyByIntent": {
+        "asked:payment": 103
+      }
     }
   },
   "undoDebug": [
     "cash:9700->rev:-9700:reversal:cust",
-    "cash:9700->rev:-9700:reversal:cust",
-    "cash:9700->rev:-9700:reversal:cust",
+    "payment:5000->rev:5000:reversal:cust",
     "payment:20000->rev:20000:reversal:cust",
-    "cash:9700->rev:-9700:reversal:cust",
-    "payment:5000->rev:5000:reversal:cust"
+    "payment:10000->rev:10000:reversal:cust",
+    "payment:15000->rev:15000:reversal:cust",
+    "payment:15000->rev:15000:reversal:cust",
+    "payment:20000->rev:20000:reversal:cust",
+    "payment:15000->rev:15000:reversal:cust",
+    "payment:15000->rev:15000:reversal:cust",
+    "payment:15000->rev:15000:reversal:cust",
+    "payment:10000->rev:10000:reversal:cust",
+    "payment:10000->rev:10000:reversal:cust",
+    "payment:15000->rev:15000:reversal:cust",
+    "payment:10000->rev:10000:reversal:cust"
   ],
   "kindSums": [
     [
       "credit_sale",
-      3550200,
-      160
+      23201100,
+      1019
     ],
     [
       "payment",
-      -410000,
-      36
+      -3860000,
+      314
     ],
     [
       "reversal",
-      -13800,
-      6
+      165300,
+      14
     ],
     [
       "cash_sale",
-      6517800,
-      340
+      43584700,
+      1952
     ]
   ],
   "balanceParts": {
-    "creditSaved": 3550200,
-    "paymentsSaved": 410000,
+    "creditSaved": 23201100,
+    "paymentsSaved": 3860000,
     "undoCredit": 0,
-    "undoPayment": 25000,
-    "outstanding": 3165200
+    "undoPayment": 175000,
+    "outstanding": 19516100
   },
   "undo": {
-    "attempted": 6,
-    "saved": 6,
+    "attempted": 17,
+    "saved": 14,
     "tally": {
-      "readbacks": 6,
-      "readbackAmountMatch": 6,
+      "readbacks": 14,
+      "readbackAmountMatch": 14,
       "readbackAmountMismatch": 0,
-      "saved": 6,
+      "saved": 14,
       "cancelled": 0,
-      "clarify": 0,
-      "otherOutcome": {}
+      "clarify": 3,
+      "otherOutcome": {},
+      "clarifyByIntent": {
+        "asked:undo": 3
+      }
     }
   },
   "ledger": {
-    "entries": 542,
-    "bills": 500,
-    "billsIssued": 496,
-    "outstandingPaise": 3165200,
-    "expectedOutstandingPaise": 3165200,
+    "entries": 3299,
+    "bills": 2971,
+    "billsIssued": 2970,
+    "outstandingPaise": 19516100,
+    "expectedOutstandingPaise": 19516100,
     "outstandingCrossCheckDeltaPaise": 0,
     "invariantErrors": 0,
     "invariantErrorSample": []
   },
   "briefingStatusByDay": {
     "collections:ok": 1,
-    "dues_age:ok": 33,
-    "concentration:ok": 29,
-    "collections:act": 41,
-    "concentration:watch": 13,
-    "attention:tax_not_set": 485,
-    "dues_age:watch": 9
+    "dues_age:ok": 92,
+    "concentration:ok": 120,
+    "collections:act": 119,
+    "attention:tax_not_set": 2947,
+    "dues_age:watch": 28
   },
   "problemAlertsByCode": {
     "cash_shortage": 15,
-    "overdue": 20
+    "overdue": 134
   },
   "collections": {
-    "maxOverdueCustomersPerDay": 3,
-    "maxOverdueEligibleConsentPhonePerDay": 2,
-    "maxQueuedPerDay": 1,
+    "maxOverdueCustomersPerDay": 10,
+    "maxOverdueEligibleConsentPhonePerDay": 8,
+    "maxQueuedPerDay": 3,
     "maxNoPhonePerDay": 2,
-    "ownerApprovals": 1,
-    "shareOffers": 1,
+    "ownerApprovals": 25,
+    "shareOffers": 25,
     "sharesDropped": 0,
-    "textsHeldInMemory": 1,
+    "textsHeldInMemory": 25,
     "messagesSentOutsideApp": 0
   },
   "commitmentsConfirmed": 2,
   "askOutcomes": {
-    "answer": 84
-  }
+    "answer": 240
+  },
+  "edgeCases": [
+    {
+      "id": "E01",
+      "case": "sale with no amount",
+      "expected": "asks for the amount; nothing saved",
+      "observed": "asked; saved 0",
+      "status": "handled"
+    },
+    {
+      "id": "E02",
+      "case": "payment with no customer",
+      "expected": "asks who paid; nothing saved",
+      "observed": "clarify; saved 0",
+      "status": "handled"
+    },
+    {
+      "id": "E03",
+      "case": "payment naming a customer who does not exist",
+      "expected": "asks or refuses; nothing saved",
+      "observed": "asked; saved 0",
+      "status": "handled"
+    },
+    {
+      "id": "E04",
+      "case": "two customers with the same name (c39 and c40)",
+      "expected": "asks which customer; nothing saved",
+      "observed": "ambiguous; saved 0",
+      "status": "handled"
+    },
+    {
+      "id": "E05",
+      "case": "Hindi-numeral amount (do sau = 200)",
+      "expected": "read-back of 20000 paise, or asks; never another amount",
+      "observed": "readback; total 20000",
+      "status": "handled"
+    },
+    {
+      "id": "E06",
+      "case": "amount with paise (45.50)",
+      "expected": "read-back 4550 paise; saved 4550",
+      "observed": "readback; total 4550; saved 4550",
+      "status": "handled"
+    },
+    {
+      "id": "E07",
+      "case": "correction 'nahi, 110 rupaye' to a pending write",
+      "expected": "read-back changes to 11000; saved once at 11000",
+      "observed": "readback; total 11000; saved 11000; entries 1",
+      "status": "handled"
+    },
+    {
+      "id": "E08",
+      "case": "undo on an entry already undone",
+      "expected": "refused; no second reversal",
+      "observed": "first undo saved; second clarify; entries 2 -> 2",
+      "status": "handled"
+    },
+    {
+      "id": "E09",
+      "case": "read-back 'nahi', then a corrected sale",
+      "expected": "first sale cancelled; corrected 6000 saved once",
+      "observed": "readback; cancelled; total 6000; saved 6000; entries 1",
+      "status": "handled"
+    },
+    {
+      "id": "E10",
+      "case": "read-back confirmed 30 minutes later",
+      "expected": "expired; nothing saved",
+      "observed": "readback; clarify; expired true; saved 0",
+      "status": "handled"
+    },
+    {
+      "id": "E11",
+      "case": "credit sale to a customer with no phone",
+      "expected": "read-back, then saved as credit 4000",
+      "observed": "readback; saved; kind credit_sale; paise 4000",
+      "status": "handled"
+    },
+    {
+      "id": "E12",
+      "case": "credit sale to a customer without consent; plan 40 days later",
+      "expected": "sale saved; no reminder for that customer; control customer is queued",
+      "observed": "saved; lalit queued false; control queued true",
+      "status": "handled"
+    },
+    {
+      "id": "E13",
+      "case": "multi-item sale in one phrase",
+      "expected": "asks, or reads back both items at 10000",
+      "observed": "clarify; total null; atta false; chawal false",
+      "status": "handled"
+    },
+    {
+      "id": "E14",
+      "case": "cancellation of a bill",
+      "expected": "bill cancelled, entry reversed; next bill number is new, never reused",
+      "observed": "undo saved; cancelled bills 1; next sale saved; number errors 0",
+      "status": "handled"
+    }
+  ]
 }
