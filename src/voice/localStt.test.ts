@@ -1,6 +1,6 @@
 // K06 §8 flow with fakes: lazy load, transcript out, fallback on load failure, split files joined, no audio kept.
 import { describe, expect, it } from "vitest";
-import { LocalStt, LocalWhisperProvider, SPLIT_FILES, withSplitFiles, type AsrFn, type LoadAsr } from "./localStt";
+import { hasSpeechEnergy, isWhisperHallucination, LocalStt, LocalWhisperProvider, SPLIT_FILES, withSplitFiles, type AsrFn, type LoadAsr } from "./localStt";
 import { SpeechError } from "./types";
 import { PcmBuffer, decodeWav, encodeWav, resampleLinear } from "./wav";
 
@@ -84,5 +84,14 @@ describe("local speech flow", () => {
     expect(dec.pcm.length).toBe(src.length);
     expect(Math.abs(dec.pcm[100] - src[100])).toBeLessThan(0.001);
     expect(resampleLinear(src, 48000, 16000).length).toBe(1600);
+  });
+
+  it("filters out silence and Whisper hallucination loops", () => {
+    expect(hasSpeechEnergy(new Float32Array(1600))).toBe(false);
+    const loud = new Float32Array(1600).fill(0.05);
+    expect(hasSpeechEnergy(loud)).toBe(true);
+    expect(isWhisperHallucination("hohohohohohohohoho")).toBe(true);
+    expect(isWhisperHallucination("thank you.")).toBe(true);
+    expect(isWhisperHallucination("Sharma ji ko 2 kilo atta udhaar")).toBe(false);
   });
 });

@@ -125,6 +125,18 @@ export const LABELS = {
   stop_voice: { hi: "रोकें", hinglish: "Stop", en: "Stop" },
   auto_send: { hi: "ऑटो-सेंड", hinglish: "Auto-send", en: "Auto-send" },
   you_said: { hi: "आपने कहा", hinglish: "YOU", en: "YOU" },
+  download_pdf: { hi: "PDF डाउनलोड करें", hinglish: "PDF download karein", en: "Download PDF" },
+  upi_scan: { hi: "UPI से भुगतान करें (QR स्कैन करें)", hinglish: "UPI se pay karein (QR scan karein)", en: "Pay via UPI (Scan QR)" },
+  pay_upi: { hi: "UPI ऐप खोलें", hinglish: "UPI app kholein", en: "Open UPI app" },
+  pdf_ready: { hi: "PDF डाउनलोड हो गया", hinglish: "PDF download ho gaya", en: "PDF downloaded" },
+  raw_receipt: { hi: "टेक्स्ट रसीद देखें", hinglish: "Plain text dekhein", en: "View plain text" },
+  audit_title: { hi: "खाता अखंडता जाँच (Proof of Integrity)", hinglish: "Ledger Proof of Integrity", en: "Ledger Proof of Integrity" },
+  audit_ok: { hi: "सभी नियम पास", hinglish: "Sabhi invariants verified", en: "All invariants verified" },
+  wa_remind: { hi: "WhatsApp याद दिलाएँ", hinglish: "WhatsApp Reminder", en: "WhatsApp Reminder" },
+  wa_copied: { hi: "रिमाइंडर कॉपी हो गया — WhatsApp खुल रहा है", hinglish: "Reminder copy ho gaya — WhatsApp khul raha hai", en: "Reminder copied — opening WhatsApp" },
+  xray_title: { hi: "पार्सर एक्स-रे (बिना अनुमान)", hinglish: "Parse X-Ray (0 guessing)", en: "Parse X-Ray (0 guessing)" },
+  demo_script: { hi: "लाइव डेमो चलाएँ", hinglish: "Play Demo", en: "Play Demo" },
+  demo_gst: { hi: "GST डेमो मोड", hinglish: "GST Demo Mode", en: "GST Demo Mode" },
 } as const;
 
 export type LabelKey = keyof typeof LABELS;

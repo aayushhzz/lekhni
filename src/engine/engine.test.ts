@@ -147,4 +147,18 @@ describe("a turn that leaves a question open is re-timed (S5 clock)", () => {
     expect(turn.intent).toBe("unknown");
     expect(checkTurn(s, turn)).toEqual([]);
   });
+
+  it("preserves customer, amount, and credit across clarify_missing_item", () => {
+    const c = ctxFactory("2026-11-29T10:00:00+05:30");
+    const ramesh: Customer = { id: "c-ramesh", name: "Ramesh Yadav", phoneLast4: null, lastVisit: null };
+    const s = newSession(shop, [ramesh], items, "hinglish");
+    const t1 = handle(s, "Ramesh ko 250 rupaye udhaar", c.at("2026-11-29T10:00:00+05:30"));
+    expect(t1.outcome).toBe("asked");
+    expect(t1.session.pending?.kind).toBe("ask_item");
+    const t2 = handle(t1.session, "5 kg atta", c.at("2026-11-29T10:01:00+05:30"));
+    expect(t2.outcome).toBe("readback");
+    expect(t2.readbackTotalPaise).toBe(25000);
+    expect(t2.reply).toContain("Ramesh Yadav");
+    expect(t2.reply).toContain("udhaar");
+  });
 });

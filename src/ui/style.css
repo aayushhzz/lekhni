@@ -560,7 +560,7 @@ input:focus, select:focus, textarea:focus {
   }
   .rail {
     display: flex; flex-direction: column; gap: 4px;
-    position: sticky; top: 18px; align-self: start;
+    position: sticky; top: calc(var(--agent-h, 0px) + 18px); align-self: start;
     padding: 16px 12px;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -703,3 +703,47 @@ body { padding-top: var(--agent-h, 0px); }
   .agent-bar { transition: none; }
   .agent-bar.is-live .agent-status::before { animation: none; }
 }
+
+/* ---------- Receipt card & UPI QR ---------- */
+.receipt-card { display: grid; gap: 14px; }
+.receipt-card.is-cancelled { opacity: 0.78; }
+.receipt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; border-bottom: 1px dashed var(--line); padding-bottom: 12px; }
+.receipt-kicker { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--primary); }
+.receipt-shop { margin: 2px 0 4px; font-size: 18px; }
+.receipt-meta { margin: 0; font-size: 12px; color: var(--muted); }
+.receipt-num { text-align: right; display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.receipt-num strong { font-family: var(--mono); color: var(--text); font-size: 13px; }
+.stamp-cancelled { display: inline-block; margin-top: 4px; padding: 2px 8px; border: 1.5px solid var(--danger, #c44536); color: var(--danger, #c44536); border-radius: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.receipt-cust { margin: 0; font-size: 13px; color: var(--muted); }
+.receipt-cust strong { color: var(--text); }
+.receipt-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.receipt-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 6px 4px; }
+.receipt-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.receipt-table .num { text-align: right; font-family: var(--mono); font-weight: 600; }
+.receipt-hsn { display: block; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+.receipt-sub { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.receipt-total { display: flex; justify-content: space-between; align-items: baseline; padding-top: 4px; font-size: 16px; font-weight: 700; }
+.receipt-total strong { font-size: 20px; font-family: var(--mono); color: var(--primary); }
+.receipt-words { margin: 0; font-size: 12px; color: var(--muted); font-style: italic; }
+.upi-qr-box { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 12px; background: var(--bg-soft, rgba(13, 91, 67, 0.06)); border: 1px solid var(--line); flex-wrap: wrap; }
+.qr-svg { width: 96px; height: 96px; border-radius: 8px; border: 1px solid var(--line); flex-shrink: 0; }
+.upi-qr-meta { display: grid; gap: 6px; font-size: 13px; }
+.upi-id { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.btn-secondary.small { padding: 6px 10px; font-size: 12px; width: fit-content; text-decoration: none; }
+.receipt-raw summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+.receipt-raw .billtext { margin-top: 10px; }
+
+/* ---------- Proof of Integrity & X-Ray ---------- */
+.audit-panel { display: grid; gap: 12px; }
+.audit-summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.audit-summary::-webkit-details-marker { display: none; }
+.audit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; }
+.audit-stat { padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-alt); display: grid; gap: 2px; }
+.audit-stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.audit-stat strong { font-size: 12px; font-family: var(--mono); }
+.audit-json { margin: 10px 0 0; padding: 10px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--line); font-family: var(--mono); font-size: 11px; overflow-x: auto; }
+.wa-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
+.consent-pill { font-size: 11px; color: var(--muted); font-family: var(--mono); padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-alt); }
+.xray-box { font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 6px 10px; background: var(--surface-alt); }
+.xray-box summary { cursor: pointer; font-weight: 600; }
+.xray-box code { display: block; margin-top: 6px; font-family: var(--mono); font-size: 11px; color: var(--ink); word-break: break-word; }

@@ -27,5 +27,10 @@ export type Command =
   | { intent: "yes" }
   | { intent: "no" }
   | { intent: "greeting" }
-  | { intent: "clarify"; question: string; reason: ClarifyReason }
+  | {
+      intent: "clarify";
+      question: string;
+      reason: ClarifyReason;
+      partial?: { customer: string | null; credit: boolean | null; amountPaise: number | null; confidence: Confidence };
+    }
   | { intent: "unknown"; text: string };

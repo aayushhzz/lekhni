@@ -259,9 +259,9 @@ function makeFollowUpAdvice(lang: Lang, topName?: string): AiSuggestion {
         en: topName ? `How should I follow up with ${topName}?` : "Who should I follow up with today?",
       }),
       utterance: pick(lang, {
-        hi: "आज मुझे किससे वसूली करनी चाहिए?",
-        hinglish: "Aaj mujhe kisse vasooli karni chahiye?",
-        en: "Who should I follow up with today?",
+        hi: topName ? `${topName} से वसूली कैसे करूँ?` : "आज मुझे किससे वसूली करनी चाहिए?",
+        hinglish: topName ? `${topName} se vasooli kaise karun?` : "Aaj mujhe kisse vasooli karni chahiye?",
+        en: topName ? `How should I follow up with ${topName}?` : "Who should I follow up with today?",
       }),
     },
     lang,

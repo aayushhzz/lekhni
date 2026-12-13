@@ -130,6 +130,15 @@ function fresh(s: Session, cmd: Command, ctx: Ctx): Step {
     case "no":
       return stay(s, t(lang, "nothing_pending"), "clarify");
     case "clarify":
+      if (cmd.reason === "missing_item" && cmd.partial) {
+        return ask(s, {
+          kind: "ask_item",
+          customer: cmd.partial.customer,
+          credit: cmd.partial.credit,
+          amountPaise: cmd.partial.amountPaise,
+          low: cmd.partial.confidence === "low",
+        }, t(lang, "clarify_missing_item"), ctx, "asked");
+      }
       return stay(s, t(lang, ("clarify_" + cmd.reason) as "clarify_missing_item"), "clarify");
     case "unknown":
       return stay(s, t(lang, "unknown"), "clarify");
@@ -167,7 +176,18 @@ function fresh(s: Session, cmd: Command, ctx: Ctx): Step {
 function startSale(s: Session, cmd: SaleCmd, ctx: Ctx): Step {
   const lang = s.lang;
   const part = cmd.items[0];
-  if (!part || part.name === null) return stay(s, t(lang, "clarify_missing_item"), "clarify");
+  if (!part || part.name === null) {
+    if (cmd.customer !== null || cmd.amountPaise !== null || cmd.credit !== null) {
+      return ask(s, {
+        kind: "ask_item",
+        customer: cmd.customer,
+        credit: cmd.credit,
+        amountPaise: cmd.amountPaise,
+        low: cmd.confidence === "low",
+      }, t(lang, "clarify_missing_item"), ctx, "asked");
+    }
+    return stay(s, t(lang, "clarify_missing_item"), "clarify");
+  }
   if (cmd.credit === true && cmd.customer === null) return stay(s, t(lang, "ask_credit_customer"), "clarify");
   const draft: Draft = {
     customerId: null,
@@ -380,6 +400,33 @@ function answerPending(s: Session, cmd: Command, text: string, ctx: Ctx): Step {
       const amt = parseAmount(text);
       if (amt === null) return reprompt();
       return runSale(clear, { ...p.draft, amountPaise: amt }, ctx);
+    }
+    case "ask_item": {
+      if (isCancel) return cancel();
+      const sub = parse(text);
+      if (sub.intent === "sale" && sub.items[0]?.name) {
+        const hasExplicitCreditOrCash = /\b(udhaar|udhar|baaki|credit|cash|nakad)\b|उधार|बाकी|नकद|कैश/i.test(text);
+        return startSale(clear, {
+          ...sub,
+          customer: sub.customer ?? p.customer,
+          credit: hasExplicitCreditOrCash ? sub.credit : (p.credit ?? sub.credit),
+          amountPaise: sub.amountPaise ?? p.amountPaise,
+          confidence: sub.confidence === "low" || p.low ? "low" : "high",
+        }, ctx);
+      }
+      const q = text.trim().toLowerCase();
+      const item = s.items.find((it) => it.name.toLowerCase() === q || it.aliases.some((a) => a.toLowerCase() === q));
+      if (item) {
+        return startSale(clear, {
+          intent: "sale",
+          customer: p.customer,
+          credit: p.credit,
+          amountPaise: p.amountPaise,
+          items: [{ name: item.name, qty: 1, unit: item.unit }],
+          confidence: p.low ? "low" : "high",
+        }, ctx);
+      }
+      return reprompt();
     }
   }
 }
