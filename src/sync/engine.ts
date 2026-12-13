@@ -76,6 +76,11 @@ export class SyncEngine {
     return { ...this.state };
   }
 
+  /** A "back online" signal is a new fact, so drop the backoff window and let the next pass send at once. */
+  wake(): void {
+    this.state = { ...this.state, retryAt: null };
+  }
+
   /**
    * Sends outbox rows until the outbox is empty or a batch fails. A failed batch is left in the outbox
    * unchanged except for `attempts` and `lastError`. Returns the state afterwards.
