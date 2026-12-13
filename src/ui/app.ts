@@ -289,6 +289,13 @@ function stopSpeech(): void {
   voiceDispatch({ type: "tts_end" });
 }
 
+// K18 §7.8: the mic never stays open in a hidden page. The machine ends the session; the mic closes with it.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  voiceDispatch({ type: "page_hidden" });
+  if (micRun) endMic("idle");
+});
+
 const ttsEngine = new NeuralTtsEngine(ui.ttsConfig);
 const wispr = new WisprDetector({
   enabled: ui.wisprAutoSend,

@@ -129,3 +129,14 @@ Wake word and always-on listening (research spike later: battery, privacy, and b
 - Browser pane at 360 × 780 and 1280 × 800, with the speech fake: complete "khata dikhao → Sharma ji kholo → 200 udhaar → haan → bill bhejo → haan" without touching the screen except the permitted gesture hand-offs; no horizontal scroll; the orb state, caption and card are readable at each step.
 - Lighthouse Accessibility ≥ 90 and the K14 §4 overflow matrix pass.
 - `npm test` and `npm run gate` stay green; `npm run eval` shows no regression.
+
+## 13. Build status (13 Dec 2026)
+Most of this spec was delivered earlier by K24 (session machine, half-duplex, safe-confirm guard), K25 (command registry, `data-act` coverage guard, voicenav tier) and K26 (stage, orb, read-back card). This slice adds:
+- **Done:** a hidden page ends the voice session and closes an open mic (§7.8), with a wiring test in `src/ui/voiceHidden.test.ts`.
+- **Not built, open:**
+  1. The separate "understood as" line before the read-back (§5). The read-back sentence itself is shown.
+  2. Barge-in during a reply: mic audio is dropped while a reply plays (`onMicLevel` in `src/ui/app.ts`), so "ruko" and "bas" cannot be heard mid-reply. The orb tap and the stop pill stop speech.
+  3. The "Bade amount par tap bhi" rule (§7.2): `canConfirmByVoice` supports the threshold, but the app does not set it, and there is no shop setting for it.
+  4. The expiry timer ring (§5). The expiry text is shown.
+- **Speech provider:** the on-device path is the default and cloud is an off stub (`src/voice/cloud.ts`). For the demo the founder waived the K06 measurement, so this choice was not made by measurement.
+- **Not verified here:** a real microphone on a phone. Lighthouse was not run.
