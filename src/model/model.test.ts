@@ -69,6 +69,8 @@ describe("routing", () => {
     expect(resolveModel("embed", ["qwen3:8b"])).toBeNull();
     expect(resolveModel("intent", [])).toBeNull();
     expect(resolveModel("embed", ["nomic-embed-text:latest"])).toBe("nomic-embed-text");
+    expect(resolveModel("reason", ["deepseek-r1:8b", "qwen3:8b"])).toBe("deepseek-r1:8b");
+    expect(resolveModel("reason", ["qwen3:8b"])).toBe("qwen3:8b");
   });
 });
 

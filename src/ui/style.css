@@ -758,3 +758,45 @@ body { padding-top: var(--agent-h, 0px); }
 .group-label { font-size: 0.85rem; opacity: 0.75; }
 .phone-row { display: flex; gap: 10px; align-items: center; margin: 0; }
 .check-row { display: flex; gap: 8px; align-items: flex-start; min-height: 48px; }
+
+/* SMB Pivot & AI Financial Intelligence (K19, K21, K22, K23) */
+.preset-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-alt); }
+.preset-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-right: 4px; }
+.preset-pill { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; }
+.preset-pill[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.intel-card { display: grid; gap: 10px; }
+.briefing-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.briefing-metrics > div { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--line); }
+.briefing-metrics strong { font-size: 15px; }
+.due-text { color: var(--due, #b42318); }
+.health-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.health-pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-alt); }
+.health-pill.ok { border-color: #16a34a; color: #15803d; }
+.health-pill.watch { border-color: #d97706; color: #b45309; }
+.health-pill.act { border-color: #dc2626; color: #b91c1c; }
+.panel-actions { display: flex; align-items: center; gap: 8px; }
+.cash-chip { font-size: 12px; color: var(--muted); }
+.radar-alert { padding: 10px 12px; border-radius: 10px; border: 1px solid #dc2626; background: rgba(220, 38, 38, 0.06); display: grid; gap: 4px; }
+.radar-alert.watch { border-color: #d97706; background: rgba(217, 119, 6, 0.06); }
+.radar-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+.radar-math, .radar-cover { margin: 0; font-size: 12px; color: var(--muted); }
+.radar-ok { margin: 0; font-size: 13px; color: #15803d; }
+.commitment-list, .advisor-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.commitment-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--surface-alt); border: 1px solid var(--line); }
+.commitment-right { display: flex; align-items: center; gap: 8px; }
+.mini-btn, .mini-dismiss { padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 600; cursor: pointer; }
+.cash-update-row, .inline-form, .promise-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cash-update-row input, .inline-form input, .promise-row input { flex: 1; min-width: 120px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; }
+.inline-form-row { display: flex; gap: 8px; width: 100%; }
+.ai-badge { font-size: 11px; font-family: var(--mono); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-alt); }
+.ai-badge.model { border-color: var(--accent); color: var(--accent); }
+.advisor-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-alt); }
+.advisor-copy { display: grid; gap: 2px; }
+.advisor-copy p { margin: 0; font-size: 13px; }
+.advisor-type { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
+.advisor-btns { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.advisor-go { padding: 6px 10px; font-size: 12px; }
+.draft-card { border-color: var(--accent); }
+.draft-amount { margin: 0; font-size: 14px; }
+.draft-text { margin: 0; padding: 10px; border-radius: 8px; background: var(--surface-alt); border: 1px solid var(--line); white-space: pre-wrap; font-family: inherit; font-size: 13px; }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }

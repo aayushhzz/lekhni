@@ -11,8 +11,10 @@ import asyncio
 from collections import OrderedDict
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
+from pathlib import Path
 import re
 import sys
 import threading
@@ -25,6 +27,13 @@ try:
 except ImportError:
     edge_tts = None  # type: ignore[assignment]
 
+try:
+    from kokoro_onnx import Kokoro  # type: ignore[import-not-found]
+    import soundfile as sf  # type: ignore[import-not-found]
+except ImportError:
+    Kokoro = None  # type: ignore[assignment]
+    sf = None  # type: ignore[assignment]
+
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 5055
 MAX_CACHE_CLIPS = 128
@@ -32,16 +41,39 @@ MAX_REQUEST_BYTES = 64 * 1024
 
 VOICE_HI = "hi-IN-SwaraNeural"
 VOICE_EN = "en-IN-NeerjaExpressiveNeural"
+KOKORO_VOICE_HI = "hf_alpha"
+KOKORO_VOICE_EN = "af_heart"
+
+KOKORO_DIR = Path(os.environ.get("KOKORO_DIR", str(Path.home() / ".cache" / "lekhni-tts")))
+KOKORO_MODEL = KOKORO_DIR / "kokoro-v1.0.onnx"
+KOKORO_VOICES = KOKORO_DIR / "voices-v1.0.bin"
+
+_kokoro_lock = threading.Lock()
+_kokoro_instance: Any = None
+
+
+def get_kokoro() -> Any | None:
+    global _kokoro_instance
+    if Kokoro is None or sf is None:
+        return None
+    if not (KOKORO_MODEL.is_file() and KOKORO_VOICES.is_file()):
+        return None
+    if _kokoro_instance is None:
+        with _kokoro_lock:
+            if _kokoro_instance is None:
+                _kokoro_instance = Kokoro(str(KOKORO_MODEL), str(KOKORO_VOICES))
+    return _kokoro_instance
+
 
 DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 EDGE_VOICE_RE = re.compile(r"^[a-z]{2,3}-[A-Z]{2}-[A-Za-z0-9-]+$")
 
 HEALTH_PAYLOAD = {
     "ok": True,
-    "engine": "edge-tts",
+    "engine": "kokoro-82m" if (Kokoro is not None and KOKORO_MODEL.is_file()) else "edge-tts",
     "voices": {
-        "hi": VOICE_HI,
-        "en": VOICE_EN,
+        "hi": KOKORO_VOICE_HI if (Kokoro is not None and KOKORO_MODEL.is_file()) else VOICE_HI,
+        "en": KOKORO_VOICE_EN if (Kokoro is not None and KOKORO_MODEL.is_file()) else VOICE_EN,
     },
 }
 
@@ -108,6 +140,27 @@ async def _stream_edge_tts(text: str, voice: str) -> bytes:
 def synthesize_edge_tts(text: str, voice: str) -> bytes:
     """Synthesize MP3 audio bytes synchronously via zero-key edge-tts."""
     return asyncio.run(_stream_edge_tts(text, voice))
+
+
+def synthesize_local_tts(text: str, voice: str) -> bytes:
+    """Prefer 100% local Kokoro-82M (WAV), falling back to edge-tts (MP3) if unavailable."""
+    kokoro = get_kokoro()
+    if kokoro is not None:
+        is_hi = voice.startswith("hi-") or voice.startswith("hf_") or DEVANAGARI_RE.search(text) is not None
+        k_voice = KOKORO_VOICE_HI if is_hi else KOKORO_VOICE_EN
+        k_lang = "hi" if is_hi else "en-us"
+        try:
+            samples, sample_rate = kokoro.create(text, voice=k_voice, speed=1.02, lang=k_lang)
+            buf = io.BytesIO()
+            sf.write(buf, samples, sample_rate, format="WAV")
+            return buf.getvalue()
+        except Exception:
+            pass
+    return synthesize_edge_tts(text, voice)
+
+
+def _audio_mime(data: bytes) -> str:
+    return "audio/wav" if data[:4] == b"RIFF" else "audio/mpeg"
 
 
 class TtsHttpServer(ThreadingHTTPServer):
@@ -185,6 +238,20 @@ class TtsRequestHandler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send_json(200, HEALTH_PAYLOAD)
             return
+        if path == "/ollama/api/tags":
+            ollama_base = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+            try:
+                with urlopen(Request(f"{ollama_base}/api/tags", method="GET"), timeout=5) as resp:
+                    data = resp.read()
+                    self.send_response(resp.status)
+                    self._send_cors_headers()
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(502, {"error": f"Ollama tags failed: {type(exc).__name__}"})
+            return
         self._send_json(404, {"error": "Not found"})
 
     def _proxy_ollama_chat(self, raw_body: bytes) -> None:
@@ -253,7 +320,7 @@ class TtsRequestHandler(BaseHTTPRequestHandler):
         cache_key = server.cache.make_key(voice, clean_text)
         cached = server.cache.get(cache_key)
         if cached is not None:
-            self._send_bytes(200, "audio/mpeg", cached, cache_status="HIT", voice=voice)
+            self._send_bytes(200, _audio_mime(cached), cached, cache_status="HIT", voice=voice)
             return
 
         try:
@@ -263,30 +330,28 @@ class TtsRequestHandler(BaseHTTPRequestHandler):
             return
 
         if not audio:
-            self._send_json(502, {"error": "Empty audio from edge-tts"})
+            self._send_json(502, {"error": "Empty audio from TTS engine"})
             return
 
         server.cache.put(cache_key, audio)
-        self._send_bytes(200, "audio/mpeg", audio, cache_status="MISS", voice=voice)
+        self._send_bytes(200, _audio_mime(audio), audio, cache_status="MISS", voice=voice)
 
 
 def create_server(
     host: str = DEFAULT_HOST,
     port: int | None = None,
     *,
-    synthesizer: Callable[[str, str], bytes] = synthesize_edge_tts,
+    synthesizer: Callable[[str, str], bytes] = synthesize_local_tts,
 ) -> TtsHttpServer:
     resolved_port = port if port is not None else int(os.environ.get("TTS_PORT", str(DEFAULT_PORT)))
     return TtsHttpServer((host, resolved_port), TtsRequestHandler, synthesizer=synthesizer)
 
 
 def main() -> int:
-    if edge_tts is None:
+    has_kokoro = get_kokoro() is not None
+    if not has_kokoro and edge_tts is None:
         print(
-            "Missing dependency 'edge-tts'. Run with:\n"
-            "  uv run scripts/tts_server.py\n"
-            "or install it via:\n"
-            "  python3 -m pip install edge-tts",
+            "Missing TTS dependency ('kokoro-onnx' or 'edge-tts').",
             file=sys.stderr,
         )
         return 1
@@ -294,7 +359,8 @@ def main() -> int:
     host = os.environ.get("TTS_HOST", DEFAULT_HOST)
     port = int(os.environ.get("TTS_PORT", str(DEFAULT_PORT)))
     server = create_server(host, port)
-    print(f"Lekhni edge-tts server listening on http://{host}:{port} (voices: {VOICE_HI}, {VOICE_EN})", flush=True)
+    engine_label = "kokoro-82m (local)" if has_kokoro else "edge-tts"
+    print(f"Lekhni TTS server ({engine_label}) listening on http://{host}:{port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

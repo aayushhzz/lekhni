@@ -27,6 +27,10 @@ Product reasoning and locked decisions: [../docs/DECISIONS.md](../docs/DECISIONS
 | K21 | [Collections workflow](K21-collections-workflow.md) | agent | K07, K10, K11, K15, K19 | 4 h |
 | K22 | [Problem detection and demo flow](K22-problem-detection.md) | agent | K19, K21 | 3 h |
 | K23 | [Business advisor (context-aware suggestions)](K23-business-advisor.md) | agent | K05, K19, K20, K21, K22 | 5 h |
+| K24–K26 | Voice session machine, command registry & single-canvas stage (on `main`) | agent | K18 | done on `main` |
+| K27 | [SMB presets and generalised onboarding](K27-smb-presets-and-onboarding.md) | agent | K02, K03, K08, K10 | 3 h |
+| K28 | [Local model routing and Kokoro-82M voice server](K28-local-model-routing-and-voice.md) | agent | K06, K20, K23 | 3 h |
+| K29 | [SMB Financial Command Center UI](K29-smb-command-center-ui.md) | agent | K19–K23, K27, K28 | 4 h |
 
 ## Build order
 ```

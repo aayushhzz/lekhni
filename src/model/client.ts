@@ -17,6 +17,10 @@ export interface ChatRequest {
   /** JSON schema the reply must match (sent as Ollama's `format`). */
   schema?: object;
   timeoutMs?: number;
+  /** Enable reasoning/thinking tokens (e.g. deepseek-r1). Defaults to false. */
+  think?: boolean;
+  /** Max tokens to generate. Defaults to 200. */
+  numPredict?: number;
 }
 
 export interface ModelClient {
@@ -67,9 +71,9 @@ export function ollamaClient(opts: OllamaOptions = {}): ModelClient {
       const body = (await call("POST", "/api/chat", {
         model: req.model,
         stream: false,
-        think: false, // qwen3: no reasoning block in the reply
+        think: req.think ?? false,
         format: req.schema,
-        options: { temperature: 0, num_predict: 200 },
+        options: { temperature: 0, num_predict: req.numPredict ?? 200 },
         messages: [
           { role: "system", content: req.system },
           { role: "user", content: req.user },
