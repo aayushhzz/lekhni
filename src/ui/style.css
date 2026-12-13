@@ -149,7 +149,7 @@ input:focus, select:focus, textarea:focus {
 #app { min-height: 100dvh; }
 .shell { max-width: 720px; margin: 0 auto; padding: 0 16px 40px; }
 .rail { display: none; }
-.main-col { min-width: 0; }
+.main-col { min-width: 0; padding-bottom: 108px; }
 
 /* Topbar */
 .topbar {
@@ -283,6 +283,60 @@ input:focus, select:focus, textarea:focus {
   overflow-wrap: anywhere;
 }
 .caption-sub { margin: 0; font-size: 14px; color: var(--muted); }
+.last-msg-caption {
+  width: 100%;
+  max-width: 540px;
+  margin: 0 auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink);
+  text-align: left;
+}
+.last-msg-caption[hidden] { display: none; }
+.last-msg-caption p,
+.last-msg-caption .last-msg-text {
+  margin: 0;
+  flex: 1 1 200px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.last-msg-caption .is-you,
+.last-msg-caption .is-app,
+.last-msg-tag {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  flex: 0 0 auto;
+  line-height: 1.4;
+}
+.last-msg-caption .is-you,
+.last-msg-caption.is-you .last-msg-tag {
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.last-msg-caption .is-app,
+.last-msg-caption.is-app .last-msg-tag {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, transparent);
+}
+.last-msg-caption.is-app {
+  background: color-mix(in srgb, var(--primary-soft) 45%, var(--surface));
+  border-color: color-mix(in srgb, var(--primary) 24%, var(--line));
+}
 
 /* Composer & Prompt Chips */
 .composer { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: stretch; }
@@ -481,6 +535,14 @@ input:focus, select:focus, textarea:focus {
 
 /* Streamlined Step-by-Step Onboarding Wizard */
 .setup-shell { max-width: 560px; margin: 0 auto; }
+.onb-voice-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 12px 14px; box-shadow: var(--shadow-sm);
+}
+.onb-voice-copy { flex: 1 1 220px; display: grid; gap: 2px; min-width: 0; }
+.onb-voice-prompt { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.onb-voice-btns { display: flex; align-items: center; gap: 8px; }
 .onb-demo-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
@@ -588,6 +650,20 @@ input:focus, select:focus, textarea:focus {
   .workspace-grid { grid-template-columns: 1.35fr 0.85fr; align-items: start; }
 }
 
+@media (min-width: 1024px) {
+  .workspace-grid { grid-template-columns: 1fr; }
+  .side-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .side-summary > * { min-width: 0; }
+  .side-summary > .kpi-strip,
+  .side-summary > .active-draft-card,
+  .side-summary > .draft-card {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Global agent bar: part of the page, not a float. Same band as the header on other pages; on Home, the field sits in the page's own card style. */
 :root {
   --agent-h: 0px;
@@ -619,7 +695,10 @@ input:focus, select:focus, textarea:focus {
 .agent-bar.is-home .agent-form > *, .agent-bar.is-home .agent-meta > *, .agent-bar.is-home .agent-panel { pointer-events: auto; }
 .agent-bar.is-home.tracking { transition: none; }
 .home-bar-slot { height: 76px; }
-.agent-bar.is-home .agent-form { justify-content: center; padding-top: 0; padding-bottom: 0; }
+.agent-bar.is-home .agent-form {
+  justify-content: center; padding: 8px 10px; max-width: 480px; margin: 0 auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-md);
+}
 .agent-bar.is-home .agent-form textarea { flex: 0 1 360px; }
 .agent-bar.is-home #bar-mic { display: none; } /* the big orb above is the voice control on Home */
 body:has(.agent-bar.is-home) { padding-top: 0; }
@@ -873,3 +952,33 @@ body { padding-top: var(--agent-h, 0px); }
 .intel-pulse.tone-act .intel-pulse-dot { background: var(--due); }
 .intel-pulse.tone-watch .intel-pulse-dot { background: var(--ink); }
 .intel-pulse-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sunao-card-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--line));
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.sunao-card-btn:hover {
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-color: var(--primary);
+}
+.sunao-card-btn .svg-ico { width: 14px; height: 14px; }
+.sunao-card-btn[aria-pressed="true"],
+.sunao-card-btn.is-speaking {
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-color: var(--primary);
+}
+.sunao-card-btn[hidden] { display: none; }

@@ -4,12 +4,14 @@ import type { Command } from "../parser/types";
 import type { VoiceAction, VoiceView } from "../ai/voiceNav";
 
 /** Screens the app has. A navigate proposal to anything else is refused (gate: unknown_screen). */
-export const SCREENS: readonly VoiceView[] = ["home", "khata", "bills", "today", "setup"];
+export const SCREENS: readonly VoiceView[] = ["home", "khata", "bills", "today", "setup", "talk"];
 
 /** The fixed action list. Anything not in this list is refused, whoever proposed it. */
 export const ACTIONS = [
   "navigate", "open_customer", "go_back",
-  "set_voice", "set_theme", "set_lang", "load_demo", "share_last_bill",
+  "set_voice", "set_theme", "set_lang", "set_continuous", "load_demo", "share_last_bill",
+  "read_screen", "filter_khata", "pick_item", "stop_speaking",
+  "customer_bill", "customer_payment", "customer_statement", "bill_pdf", "bill_copy", "bill_upi", "setup_reset",
   "sale", "payment", "query_balance", "query_daily_total", "query_owed_list", "undo", "approve", "cancel",
 ] as const;
 export type ActionName = (typeof ACTIONS)[number];

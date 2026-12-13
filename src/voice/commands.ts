@@ -4,7 +4,7 @@
 import { nameTokens } from "../engine/resolve";
 import type { Lang } from "../engine/types";
 
-export type VoiceView = "home" | "khata" | "bills" | "today" | "setup";
+export type VoiceView = "home" | "khata" | "bills" | "today" | "setup" | "talk";
 
 export type VoiceAction =
   | { type: "navigate"; view: VoiceView }
@@ -12,9 +12,21 @@ export type VoiceAction =
   | { type: "set_lang"; lang: Lang }
   | { type: "set_voice"; enabled: boolean }
   | { type: "set_theme"; theme: "dark" | "light" }
+  | { type: "set_continuous"; enabled: boolean }
   | { type: "load_demo" }
   | { type: "share_last_bill" }
-  | { type: "go_back" };
+  | { type: "go_back" }
+  | { type: "read_screen" }
+  | { type: "filter_khata"; filter: "sab" | "baaki" | "advance" | "aaj" }
+  | { type: "pick_item"; position: number }
+  | { type: "stop_speaking" }
+  | { type: "customer_bill" }
+  | { type: "customer_payment" }
+  | { type: "customer_statement" }
+  | { type: "bill_pdf" }
+  | { type: "bill_copy" }
+  | { type: "bill_upi" }
+  | { type: "setup_reset" };
 
 export interface VoiceCustomerRef {
   id: string;
@@ -477,6 +489,12 @@ function matchNavigateView(low: string[]): VoiceAction | null {
     }
   }
 
+  // 6. Talk / Baat-cheet
+  const talkRest = stripSet(low, navAndConnectors);
+  if (talkRest.length === 1 && ["talk", "chat", "baatcheet", "baat", "बातचीत"].includes(talkRest[0]) && hadNavOrScreen) {
+    return { type: "navigate", view: "talk" };
+  }
+
   return null;
 }
 
@@ -506,22 +524,29 @@ export const VOICE_COMMANDS: readonly VoiceCommand[] = [
   { id: "settings.lang", risk: "safe", phrases: { hi: ["हिंदी में बोलो"], hinglish: ["english mein baat karo", "hinglish mode"], en: ["switch to hindi"] }, uiActions: ["lang"] },
   { id: "settings.theme", risk: "safe", phrases: { hi: ["डार्क मोड"], hinglish: ["dark mode on karo", "light mode karo"], en: ["dark mode", "light mode"] }, uiActions: ["toggle-theme"] },
   { id: "settings.voice", risk: "safe", phrases: { hi: ["आवाज़ बंद करो"], hinglish: ["awaaz band karo", "voice on karo"], en: ["mute voice", "voice on"] }, uiActions: ["toggle-voice"] },
+  { id: "settings.continuous", risk: "safe", phrases: { hi: ["लगातार सुनो", "लगातार बंद करो"], hinglish: ["lagatar suno", "lagatar band karo"], en: ["continuous mode", "continuous off"] }, uiActions: ["toggle-continuous"] },
+  { id: "screen.read", risk: "safe", phrases: { hi: ["सुनाओ", "पढ़ो", "हिसाब सुनाओ", "बिल सुनाओ"], hinglish: ["sunao", "padho", "briefing sunao", "hisab sunao", "hisaab sunao", "bill sunao"], en: ["read aloud", "read this", "read bill", "read briefing", "listen"] }, uiActions: ["briefing-speak", "speak"] },
   { id: "help", risk: "safe", phrases: { hi: ["मदद", "क्या बोल सकता हूँ"], hinglish: ["madad", "kya bol sakta hoon", "help"], en: ["help", "what can i say"] }, uiActions: ["quick"] },
-  { id: "session.stop", risk: "safe", phrases: { hi: ["बस", "बंद करो"], hinglish: ["bas", "band karo"], en: ["enough"] }, uiActions: ["stop-voice", "bar-close"] },
+  { id: "session.stop", risk: "safe", phrases: { hi: ["बस", "बंद करो", "चुप"], hinglish: ["bas", "band karo", "chup"], en: ["enough", "stop speaking"] }, uiActions: ["stop-voice", "bar-close"] },
   { id: "session.barge_in", risk: "safe", phrases: { hi: ["रुको"], hinglish: ["ruko"], en: ["stop"] }, uiActions: ["mic"] },
   { id: "demo.load", risk: "safe", phrases: { hi: ["डेमो खोलो"], hinglish: ["demo kholo", "sample shop load karo"], en: ["open demo", "load sample shop"] }, uiActions: ["load-starter", "onb-demo-shop", "onb-demo-full", "demo-script", "demo-gst"] },
-  { id: "bill.share", risk: "confirm", phrases: { hi: ["बिल भेजो"], hinglish: ["last bill share karo", "aakhri bill whatsapp par bhejo"], en: ["share last bill"] }, uiActions: ["share", "copy-bill", "bill-pdf"] },
-  { id: "customer.wa_remind", risk: "confirm", phrases: { hi: ["रिमाइंडर भेजो"], hinglish: ["reminder bhejo"], en: ["send reminder"] }, uiActions: ["wa-remind", "wa-statement"] },
+  { id: "bill.share", risk: "confirm", phrases: { hi: ["बिल भेजो"], hinglish: ["last bill share karo", "aakhri bill whatsapp par bhejo"], en: ["share last bill"] }, uiActions: ["share"] },
+  { id: "customer.wa_remind", risk: "confirm", phrases: { hi: ["रिमाइंडर भेजो"], hinglish: ["reminder bhejo"], en: ["send reminder"] }, uiActions: ["wa-remind"] },
   { id: "customer.remove_phone", risk: "confirm", phrases: { hi: ["फोन हटाओ"], hinglish: ["phone hatao"], en: ["remove phone"] }, uiActions: ["phone-remove"] },
   { id: "bill.cancel", risk: "confirm", phrases: { hi: ["बिल रद्द करो"], hinglish: ["bill cancel karo"], en: ["cancel bill"] }, uiActions: ["cancel-ask", "rev-cancel", "rev-ask", "rev-do"] },
+  { id: "customer.bill", risk: "safe", phrases: { hi: ["बिल बनाओ"], hinglish: ["bill banao", "invoice banao"], en: ["make bill"] }, uiActions: ["prefill"] },
+  { id: "customer.payment", risk: "safe", phrases: { hi: ["पेमेंट लो", "जमा करो"], hinglish: ["payment lo", "jama karo"], en: ["take payment"] }, uiActions: ["prefill"] },
+  { id: "customer.statement", risk: "confirm", phrases: { hi: ["हिसाब भेजो"], hinglish: ["hisab bhejo", "statement bhejo"], en: ["send statement"] }, uiActions: ["wa-statement"] },
+  { id: "bill.pdf", risk: "safe", phrases: { hi: ["पीडीएफ डाउनलोड करो"], hinglish: ["pdf download karo"], en: ["download pdf"] }, uiActions: ["bill-pdf"] },
+  { id: "bill.copy", risk: "safe", phrases: { hi: ["बिल कॉपी करो"], hinglish: ["bill copy karo"], en: ["copy bill"] }, uiActions: ["copy-bill"] },
+  { id: "bill.upi", risk: "safe", phrases: { hi: ["यूपीआई दिखाओ"], hinglish: ["upi dikhao", "qr dikhao"], en: ["show upi"] }, uiActions: ["pay-upi"] },
+  { id: "setup.reset", risk: "confirm", phrases: { hi: ["नई दुकान"], hinglish: ["nayi dukaan"], en: ["reset shop", "new shop"] }, uiActions: ["reset-shop"] },
 ];
 
 /** data-act values in src/ui/app.ts with no voice command, and why. Every entry needs a non-empty reason. */
 export const NON_VOICE_ACTIONS: Readonly<Record<string, string>> = {
-  "toggle-continuous": "Setup setting for the voice session; changed by tap, not by a spoken command",
   "type-toggle": "keyboard toggle on the Voice Stage; opening the text box is a tap, and typing stays a tap-only path",
   "backup": "backup reminder link; a tap-only prompt",
-  "briefing-speak": "K19 §6 Sunao button on the briefing; tap only for now, the spoken \"sunao\" trigger is not wired yet",
   "bar-toggle": "agent bar history toggle; visual panel control",
   "dup-new": "duplicate-customer prompt; creating a new customer needs typed confirmation",
   "import-cancel": "import flow; file-based, no voice path in MVP",
@@ -532,14 +557,12 @@ export const NON_VOICE_ACTIONS: Readonly<Record<string, string>> = {
   "no": "confirm answer button; voice yes/no goes through the confirm flow, not this registry",
   "yes": "confirm answer button; voice yes/no goes through the confirm flow, not this registry",
   "notice-dismiss": "notice banner dismiss; tap only",
-  "onb-back": "onboarding step navigation; tap only",
-  "onb-next": "onboarding step navigation; tap only",
-  "onb-preset": "onboarding business-type card; picked by tap, not by a spoken command",
-  "onb-test-voice": "onboarding microphone test button; a speech check, not a command",
-  "prefill": "fills the composer text; typing fallback",
+  "onb-back": "onboarding step navigation; voice 'back' works in onboarding",
+  "onb-next": "onboarding step navigation; voice 'next' / 'aage' works in onboarding",
+  "onb-preset": "onboarding business-type card; voice preset name works in onboarding",
+  "onb-test-voice": "onboarding microphone test button; voice 'test' works in onboarding",
   "rename-open": "opens the rename form; typing path",
   "retry": "retry failed voice or sync step; tap only",
-  "speak": "replay of the last spoken reply; TTS control, not a command",
   "toggle-new": "toggles the new-entry form; typing path",
   "toggle-wispr": "speech provider toggle in settings; a setting, not a voice command",
 };
@@ -564,8 +587,24 @@ const FILTER_WORDS: Readonly<Record<string, string>> = {
 /** Commands matched only when the whole utterance equals one of their phrases. */
 const EXACT_IDS = new Set([
   "list.pick", "khata.filter", "help", "session.stop", "session.barge_in",
+  "screen.read", "settings.continuous",
   "customer.wa_remind", "customer.remove_phone", "bill.cancel",
+  "customer.bill", "customer.payment", "customer.statement",
+  "bill.pdf", "bill.copy", "bill.upi", "setup.reset",
 ]);
+
+const EXACT_SIMPLE_ACTIONS: Readonly<Record<string, VoiceAction>> = {
+  "screen.read": { type: "read_screen" },
+  "session.stop": { type: "stop_speaking" },
+  "session.barge_in": { type: "stop_speaking" },
+  "customer.bill": { type: "customer_bill" },
+  "customer.payment": { type: "customer_payment" },
+  "customer.statement": { type: "customer_statement" },
+  "bill.pdf": { type: "bill_pdf" },
+  "bill.copy": { type: "bill_copy" },
+  "bill.upi": { type: "bill_upi" },
+  "setup.reset": { type: "setup_reset" },
+};
 
 export interface VoiceMatch {
   id: string;
@@ -599,9 +638,18 @@ function exactMatch(phrase: string): VoiceMatch | null {
     if (!hit) continue;
     if (cmd.id === "list.pick") {
       const position = pickPosition(phrase);
-      return position === null ? null : { id: cmd.id, risk: cmd.risk, position };
+      return position === null ? null : { id: cmd.id, risk: cmd.risk, position, action: { type: "pick_item", position } };
     }
-    if (cmd.id === "khata.filter") return { id: cmd.id, risk: cmd.risk, arg: FILTER_WORDS[phrase] };
+    if (cmd.id === "khata.filter") {
+      const filter = FILTER_WORDS[phrase] as "sab" | "baaki" | "advance" | "aaj";
+      return { id: cmd.id, risk: cmd.risk, arg: filter, action: { type: "filter_khata", filter } };
+    }
+    const simple = EXACT_SIMPLE_ACTIONS[cmd.id];
+    if (simple) return { id: cmd.id, risk: cmd.risk, action: simple };
+    if (cmd.id === "settings.continuous") {
+      const off = phrase.includes("band") || phrase.includes("off") || phrase.includes("बंद");
+      return { id: cmd.id, risk: cmd.risk, action: { type: "set_continuous", enabled: !off } };
+    }
     return { id: cmd.id, risk: cmd.risk };
   }
   return null;
@@ -614,9 +662,21 @@ function idOf(action: VoiceAction): string {
     case "set_lang": return "settings.lang";
     case "set_voice": return "settings.voice";
     case "set_theme": return "settings.theme";
+    case "set_continuous": return "settings.continuous";
     case "load_demo": return "demo.load";
     case "share_last_bill": return "bill.share";
     case "go_back": return "nav.back";
+    case "read_screen": return "screen.read";
+    case "filter_khata": return "khata.filter";
+    case "pick_item": return "list.pick";
+    case "stop_speaking": return "session.stop";
+    case "customer_bill": return "customer.bill";
+    case "customer_payment": return "customer.payment";
+    case "customer_statement": return "customer.statement";
+    case "bill_pdf": return "bill.pdf";
+    case "bill_copy": return "bill.copy";
+    case "bill_upi": return "bill.upi";
+    case "setup_reset": return "setup.reset";
   }
 }
 

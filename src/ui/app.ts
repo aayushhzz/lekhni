@@ -2,6 +2,7 @@
 // Editorial Counter design system, live Voice Orb with automatic TTS speech synthesis,
 // 1-step onboarding with CSV/JSON inventory upload, contextual confirmation controls, and responsive split workspace.
 import { formatINR } from "../domain/money";
+import { accountantSummaryForScreen, detectScreenQuestionTarget } from "./accountantSummary";
 import { buildMessage } from "../share/messages";
 import { shareText } from "../share/textShare";
 import { addCustomerOutcome, daysSinceLastPayment, khataFilter, phoneOf, removePhoneFromRecords, renameOutcome, runningBalances, savePhoneOutcome, upsertRecord, statementLines, withLedgerVisit, type KhataChip } from "./customerRules";
@@ -453,10 +454,18 @@ function speakReply(text: string): void {
   if (!ui.voiceOut || !ttsSupported()) return;
   void ttsEngine.speak(text, currentLang(), {
     onState: (state) => {
+      const wasBusy = ui.speaking || ui.ttsState === "loading";
       ui.ttsState = state;
       ui.speaking = state === "speaking";
-      if (state === "idle") voiceDispatch({ type: "tts_end" });
-      else voiceDispatch({ type: "tts_start" });
+      if (state === "idle" || state === "error") {
+        voiceDispatch({ type: "tts_end" });
+        if (wasBusy && (ui.view.name === "home" || ui.view.name === "talk") && !document.getElementById("dynamic-chips")) {
+          render();
+          return;
+        }
+      } else {
+        voiceDispatch({ type: "tts_start" });
+      }
       syncOrbDom();
     },
   });
@@ -590,6 +599,135 @@ function loadFullDemo(businessType: BusinessType = saved.businessType ?? "trader
   speakReply(greeting);
 }
 
+function onboardingPromptText(step: 1 | 2 | 3, lang: Lang): string {
+  if (lang === "hi") {
+    if (step === 1) return "अपनी दुकान का नाम बोलिए, या 'डेमो' बोलकर पूरा डेमो देखें।";
+    if (step === 2) return "स्टार्टर कैटलॉग जोड़ने के लिए 'स्टार्टर' बोलिए, या आगे बढ़ने के लिए 'नेक्स्ट' बोलिए।";
+    return "भाषा चुनिए — हिन्दी, हिंग्लिश या इंग्लिश — फिर 'शुरू' बोलिए।";
+  }
+  if (lang === "en") {
+    if (step === 1) return "Speak your shop name, or say 'demo' to load the full sample business.";
+    if (step === 2) return "Say 'starter' to load starter items, or say 'next' to continue.";
+    return "Choose a language — Hindi, Hinglish, or English — then say 'start' to begin.";
+  }
+  if (step === 1) return "Apni dukaan ka naam boliye, ya 'demo' boliye poora demo dekhne ke liye.";
+  if (step === 2) return "Starter catalog jodne ke liye 'starter' boliye, ya aage badhne ke liye 'next' boliye.";
+  return "Bhasha chuniye — Hindi, Hinglish ya English — phir 'shuru' boliye.";
+}
+
+function runOnboardingVoice(text: string): void {
+  const clean = text.trim();
+  if (!clean) return;
+  const low = clean.toLowerCase();
+  const lang = currentLang();
+  if (/\b(poora demo|full demo|demo business|demo kholo|demo)\b/i.test(low) || /डेमो/.test(clean)) {
+    if (/\b(naam|name)\b/i.test(low)) {
+      ui.setupDraft.shopName = "Mehta Electricals & Hardware";
+      render();
+      speakReply(lang === "hi" ? "डेमो नाम भर दिया गया है।" : "Demo shop name filled. Say 'next' to continue.");
+      return;
+    }
+    loadFullDemo(ui.onbPreset);
+    return;
+  }
+  if (/\b(sunao|padho|read|help|madad|guide)\b/i.test(low) || /सुनाओ|मदद/.test(clean)) {
+    speakReply(onboardingPromptText(ui.onbStep, lang));
+    return;
+  }
+  if (/\b(hindi|हिन्दी|हिंदी)\b/i.test(low)) {
+    ui.lang = "hi";
+    render();
+    speakReply("हिन्दी चुनी गई।");
+    return;
+  }
+  if (/\b(hinglish|हिंग्लिश)\b/i.test(low)) {
+    ui.lang = "hinglish";
+    render();
+    speakReply("Hinglish chuni gayi.");
+    return;
+  }
+  if (/\b(english|इंग्लिश)\b/i.test(low)) {
+    ui.lang = "en";
+    render();
+    speakReply("English selected.");
+    return;
+  }
+  if (/\b(back|peeche|piche|wapas|वापस|पीछे)\b/i.test(low)) {
+    if (ui.onbStep > 1) {
+      ui.onbStep = ui.onbStep === 3 ? 2 : 1;
+      render();
+      speakReply(onboardingPromptText(ui.onbStep, currentLang()));
+    }
+    return;
+  }
+  if (/\b(next|aage|आगे)\b/i.test(low)) {
+    if (ui.onbStep === 1 && ui.setupDraft.shopName.trim() === "") {
+      say(L("need_shop"), "error");
+      render();
+      speakReply(L("need_shop"));
+      return;
+    }
+    if (ui.onbStep < 3) {
+      ui.notices.clear();
+      ui.onbStep = ui.onbStep === 1 ? 2 : 3;
+      render();
+      speakReply(onboardingPromptText(ui.onbStep, currentLang()));
+    }
+    return;
+  }
+  if (ui.onbStep === 1) {
+    if (/\b(trader|wholesale|hardware)\b/i.test(low)) {
+      ui.onbPreset = "trader";
+      render();
+      speakReply(lang === "hi" ? "व्यापारी चुना गया।" : "Trader preset selected.");
+      return;
+    }
+    if (/\b(service|services|freelance)\b/i.test(low)) {
+      ui.onbPreset = "service";
+      render();
+      speakReply(lang === "hi" ? "सर्विस चुना गया।" : "Services preset selected.");
+      return;
+    }
+    if (/\b(retail|kirana|dukaan|shop)\b/i.test(low) && low.split(/\s+/).length <= 2) {
+      ui.onbPreset = "retail";
+      render();
+      speakReply(lang === "hi" ? "किराना चुना गया।" : "Retail kirana preset selected.");
+      return;
+    }
+    ui.setupDraft.shopName = clean;
+    ui.notices.clear();
+    render();
+    speakReply(lang === "hi"
+      ? `दुकान का नाम ${clean} सेट हो गया। आगे बढ़ने के लिए 'नेक्स्ट' बोलें।`
+      : `Shop name set to ${clean}. Say 'next' to continue.`);
+    return;
+  }
+  if (ui.onbStep === 2) {
+    if (/\b(starter|catalog|items|item|load|स्टार्टर)\b/i.test(low)) {
+      ui.setupRows = starterItemsFor(ui.onbPreset).map(itemToRow);
+      render();
+      speakReply(lang === "hi"
+        ? "स्टार्टर कैटलॉग जुड़ गया। आगे बढ़ने के लिए 'नेक्स्ट' बोलें।"
+        : "Starter catalog loaded. Say 'next' to continue.");
+      return;
+    }
+  }
+  if (ui.onbStep === 3) {
+    if (/\b(test|awaaz|voice|टेस्ट)\b/i.test(low)) {
+      speakReply(lang === "hi"
+        ? "नमस्ते! लेखनी तैयार है।"
+        : "Namaste! Lekhni tayaar hai.");
+      return;
+    }
+    if (/\b(start|shuru|done|save|finish|शुरू)\b/i.test(low)) {
+      const form = document.querySelector<HTMLFormElement>('form[data-form="setup"]');
+      if (form) saveSetup(form);
+      return;
+    }
+  }
+  speakReply(onboardingPromptText(ui.onbStep, lang));
+}
+
 function runText(text: string): void {
   const s = saved.session;
   const clean = text.trim();
@@ -617,6 +755,21 @@ function runText(text: string): void {
   applyBarResult(runBarCommand(state, clean, nowCtx()), clean);
 }
 
+function readCurrentScreenAloud(s: Session, overrideView?: View): string {
+  const view = overrideView ?? ui.view;
+  const lastApp = view.name === "home" || view.name === "talk"
+    ? ([...ui.lines].reverse().find((l) => l.who === "app")?.text ?? null)
+    : null;
+  return accountantSummaryForScreen({
+    session: s,
+    profile: saved.profile,
+    view,
+    nowIso: nowCtx().now,
+    dayKey: dayKeyOf(nowCtx()),
+    lastReply: lastApp,
+  });
+}
+
 function applyBarResult(r: BarResult, clean: string): void {
   const s = saved.session;
   if (!s) return;
@@ -630,11 +783,59 @@ function applyBarResult(r: BarResult, clean: string): void {
     switch (nav.type) {
         case "navigate":
           goto({ name: nav.view });
-          spoken = currentLang() === "hi" ? `${L(TITLES[nav.view])} खुल गया।` : `${L(TITLES[nav.view])} opened.`;
+          spoken = nav.view === "home" || nav.view === "talk"
+            ? (currentLang() === "hi" ? `${L(TITLES[nav.view])} खुल गया।` : `${L(TITLES[nav.view])} opened.`)
+            : readCurrentScreenAloud(s);
           break;
         case "open_customer":
           goto({ name: "customer", id: nav.customerId });
-          spoken = currentLang() === "hi" ? `${nav.customerName} का खाता खुल गया।` : `Opened ${nav.customerName}'s khata.`;
+          spoken = readCurrentScreenAloud(s);
+          break;
+        case "read_screen":
+          spoken = readCurrentScreenAloud(s);
+          break;
+        case "filter_khata": {
+          const map = { sab: "all", baaki: "due", advance: "adv", aaj: "today" } as const;
+          ui.chip = map[nav.filter];
+          if (ui.view.name !== "khata") goto({ name: "khata" });
+          else render();
+          spoken = readCurrentScreenAloud(s);
+          break;
+        }
+        case "pick_item": {
+          if (ui.view.name === "bills") {
+            const bills = [...s.ledger.bills].reverse();
+            const picked = bills[nav.position];
+            if (picked) {
+              goto({ name: "bill", id: picked.id });
+              spoken = readCurrentScreenAloud(s);
+            } else {
+              spoken = L("no_bills");
+            }
+          } else {
+            const rows = ui.view.name === "khata" ? khataList(s) : owedRows(s, 5);
+            const picked = rows[nav.position];
+            if (picked) {
+              goto({ name: "customer", id: picked.customer.id });
+              spoken = readCurrentScreenAloud(s);
+            } else {
+              spoken = L("none_owes");
+            }
+          }
+          break;
+        }
+        case "stop_speaking":
+          stopSpeech();
+          ui.barOpen = false;
+          render();
+          break;
+        case "set_continuous":
+          ui.continuous = nav.enabled;
+          try { storage()?.setItem(CONTINUOUS_KEY, ui.continuous ? "1" : "0"); } catch { /* why: storage may be blocked */ }
+          render();
+          spoken = currentLang() === "hi"
+            ? (ui.continuous ? "लगातार सुनना चालू है।" : "लगातार सुनना बंद है।")
+            : (ui.continuous ? "Continuous listening is on." : "Continuous listening is off.");
           break;
         case "set_lang":
           saved = { ...saved, session: { ...s, lang: nav.lang } };
@@ -667,6 +868,84 @@ function applyBarResult(r: BarResult, clean: string): void {
         case "go_back":
           goto(ui.view.name === "bill" ? { name: "bills" } : ui.view.name === "customer" ? { name: "khata" } : { name: "home" });
           break;
+        case "customer_bill":
+        case "customer_payment": {
+          const isPay = nav.type === "customer_payment";
+          const curView = ui.view;
+          const c = curView.name === "customer" ? s.customers.find((x) => x.id === curView.id) : null;
+          if (c) {
+            ui.draft = `${c.name} ${isPay ? "ne " : "ko "}`;
+            writeDraft(ui.draft);
+            goto({ name: "talk" });
+            ui.typeOpen = true;
+            renderBar();
+            focusBar();
+            spoken = isPay ? `${c.name} se kitna payment mila?` : `${c.name} ko kya bill likhna hai?`;
+          } else {
+            spoken = isPay ? "Kis grahak se payment lena hai?" : "Kis grahak ka bill banana hai?";
+          }
+          break;
+        }
+        case "customer_statement": {
+          const curView = ui.view;
+          const c = curView.name === "customer" ? s.customers.find((x) => x.id === curView.id) : null;
+          if (c && saved.profile) {
+            const msg = buildMessage("statement", {
+              shopName: saved.profile.name,
+              customerName: c.name,
+              balancePaise: balance(s.ledger, c.id),
+              statementLines: statementLines(s.ledger.entries, c.id),
+            }, currentLang());
+            void shareBill(msg);
+            spoken = `${c.name} ka hisaab share ke liye taiyaar hai.`;
+          } else {
+            spoken = "Pehle kisi grahak ka khata kholein.";
+          }
+          break;
+        }
+        case "bill_pdf": {
+          const curView = ui.view;
+          const b = curView.name === "bill"
+            ? s.ledger.bills.find((x) => x.id === curView.id)
+            : s.ledger.bills[s.ledger.bills.length - 1];
+          if (b) {
+            void downloadBillPdf(s, b);
+            spoken = `Bill ${b.number} PDF download ho raha hai.`;
+          } else {
+            spoken = L("no_bills");
+          }
+          break;
+        }
+        case "bill_copy": {
+          const curView = ui.view;
+          const b = curView.name === "bill"
+            ? s.ledger.bills.find((x) => x.id === curView.id)
+            : s.ledger.bills[s.ledger.bills.length - 1];
+          if (b && saved.profile) {
+            void navigator.clipboard?.writeText(billText(s, saved.profile, b));
+            spoken = `Bill ${b.number} copy ho gaya.`;
+          } else {
+            spoken = L("no_bills");
+          }
+          break;
+        }
+        case "bill_upi": {
+          const curView = ui.view;
+          const b = curView.name === "bill"
+            ? s.ledger.bills.find((x) => x.id === curView.id)
+            : s.ledger.bills[s.ledger.bills.length - 1];
+          if (b && saved.profile) {
+            const doc = billDocumentFor(s, saved.profile, b);
+            spoken = doc.upiLink ? `${b.number} ke liye UPI QR screen par hai.` : "UPI ID setup mein jodein.";
+          } else {
+            spoken = L("no_bills");
+          }
+          break;
+        }
+        case "setup_reset": {
+          resetToOnboarding();
+          return;
+        }
       }
       if (spoken) speakReply(spoken);
       return;
@@ -674,6 +953,30 @@ function applyBarResult(r: BarResult, clean: string): void {
 
   const turn = r;
   const ts = shortTime();
+
+  // If the user asked a screen-level accountant question ("khata kaisa chal raha hai", "aaj ka hisaab batao",
+  // "bills ka haal", "setup check"), answer with the thoughtful accountant summary instead of a generic clarify/1-liner.
+  const screenTarget = !s.pending ? detectScreenQuestionTarget(clean) : null;
+  if (
+    screenTarget &&
+    (turn.intent === "unknown" ||
+      (screenTarget === "today" && turn.intent === "query_daily_total") ||
+      (turn.intent === "clarify" && screenTarget !== "today"))
+  ) {
+    const targetView: View = (ui.view.name === "customer" && screenTarget === "khata")
+      || (ui.view.name === "bill" && screenTarget === "bills")
+      ? ui.view
+      : { name: screenTarget };
+    const summary = readCurrentScreenAloud(s, targetView);
+    ui.lines.push({ who: "you", text: clean, time: ts }, { who: "app", text: summary, time: ts });
+    ui.draft = "";
+    writeDraft("");
+    syncBarBox();
+    ui.notices.clear();
+    render();
+    speakReply(summary);
+    return;
+  }
 
   // Route open-ended contextual questions (when no confirmation is pending and K04 returned unknown)
   // to the lightweight screen-aware AI assistant. Money writes ALWAYS stay in the K05 engine.
@@ -756,7 +1059,8 @@ const localVoice = new VoiceInput({
 
 async function listen(): Promise<void> {
   const s = saved.session;
-  if (!s) return;
+  const lang = currentLang();
+  const shopId = s?.shop.id ?? "onboarding";
   // K26 §1: tapping the orb while a reply plays stops the reply; the next tap starts listening.
   if (ui.speaking || ui.ttsState === "loading") {
     stopSpeech();
@@ -766,6 +1070,7 @@ async function listen(): Promise<void> {
   if (micRun) { endMic("user"); return; }
   if (micStarting) return;
   if (!voiceSupported()) {
+    ui.typeOpen = true;
     say(L("no_voice"));
     render();
     document.getElementById("typebox")?.focus();
@@ -775,14 +1080,14 @@ async function listen(): Promise<void> {
   voiceDispatch({ type: "start" });
   playTone(520, 75);
   ui.listening = true;
-  say(voiceReply(s.lang, "model_loading"));
+  say(voiceReply(lang, "model_loading"));
   render();
   let shown = -1;
   try {
     await localStt.ensureLoaded(({ percent }) => {
       if (percent === null || percent - shown < 5) return;
       shown = percent;
-      say(`${voiceReply(s.lang, "model_loading")} ${percent}%`);
+      say(`${voiceReply(lang, "model_loading")} ${percent}%`);
       render();
     });
   } catch {
@@ -790,7 +1095,7 @@ async function listen(): Promise<void> {
     micStarting = false;
     ui.listening = false;
     voiceDispatch({ type: "error", message: "model" });
-    say(voiceReply(s.lang, "type_instead"));
+    say(voiceReply(lang, "type_instead"));
     render();
     document.getElementById("typebox")?.focus();
     return;
@@ -801,20 +1106,21 @@ async function listen(): Promise<void> {
   } catch {
     micStarting = false;
     ui.listening = false;
+    ui.typeOpen = true;
     voiceDispatch({ type: "error", message: "mic" });
-    say(voiceReply(s.lang, "mic_denied"));
+    say(voiceReply(lang, "mic_denied"));
     render();
     document.getElementById("typebox")?.focus();
     return;
   }
   const run: MicRun = {
-    ctl: new ListenController(Date.now()), capture, timer: 0, queue: Promise.resolve(), lang: s.lang, shopId: s.shop.id,
+    ctl: new ListenController(Date.now()), capture, timer: 0, queue: Promise.resolve(), lang, shopId,
   };
   run.timer = window.setInterval(() => micTick(run), 250);
   micRun = run;
   micStarting = false;
   voiceDispatch({ type: "mic_ready" });
-  say(voiceReply(s.lang, "listening"));
+  say(voiceReply(lang, "listening"));
   render();
 }
 
@@ -857,6 +1163,11 @@ function queueSegment(run: MicRun): boolean {
     }
     run.ctl.text(Date.now());
     ui.notices.clear();
+    if (!s) {
+      runOnboardingVoice(out.text);
+      voiceBackToListening();
+      return;
+    }
     const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
     if (box) box.value = out.text; // the transcript appears in the composer as typed text
     runText(out.text);
@@ -1121,7 +1432,6 @@ function barSkeleton(): string {
   </form>
   <div class="agent-meta">
     <p id="bar-status" class="agent-status" aria-live="polite"></p>
-    <button id="bar-history-toggle" class="agent-chip" data-act="bar-toggle" type="button" aria-expanded="false"></button>
   </div>
   <section id="bar-panel" class="agent-panel" hidden></section>`;
 }
@@ -1138,27 +1448,23 @@ function barStatus(): string {
   return ""; // ready: silent. The placeholder already says "Boliye ya likhiye".
 }
 
-/** Chat history docked under the bar. It is scrollable and pushes the page down, so it never covers text. An approval waiting on any page other than Home or Talk also appears here. */
-const HISTORY_LINES = 40;
-let lastLogCount = -1;
+/** Single last message or pending confirmation docked under the bar (no multi-turn chat history). */
 function barPanelHtml(s: Session | null): { html: string; show: boolean } {
-  // Home stays minimal: no history there. Talk shows the history, and Home keeps its own approval card.
   if (ui.view.name === "home") return { html: "", show: false };
   const onOwnCard = ui.view.name === "talk";
   const showPending = !!s?.pending && !onOwnCard;
-  if (!ui.barOpen && !showPending) return { html: "", show: false };
-  const recent = ui.lines.slice(-HISTORY_LINES);
-  const lines = recent.map((l) => `<div class="agent-line ${l.who}"><p>${esc(l.text)}</p></div>`).join("");
-  const empty = recent.length === 0
-    ? `<div class="empty-state"><p class="agent-empty">${esc(L("bar_ready"))}</p><button class="btn-primary" data-act="mic">${esc(L("mic"))}</button></div>`
+  const last = ui.lines[ui.lines.length - 1] ?? null;
+  if ((!ui.barOpen || !last) && !showPending) return { html: "", show: false };
+  const lastHtml = last && ui.barOpen
+    ? `<div class="agent-line ${last.who}"><p>${esc(last.text)}</p></div>`
     : "";
   return {
     show: true,
-    html: `<div class="agent-panel-head">
-        <span>${esc(L("bar_history"))}</span>
+    html: `${ui.barOpen && last ? `<div class="agent-panel-head">
+        <span>${esc(last.who === "you" ? L("you_said") : L("home_title"))}</span>
         <button class="icon-btn agent-close" data-act="bar-close" type="button" aria-label="${esc(L("bar_close"))}">${ICO.x}</button>
-      </div>
-      <div class="agent-log" id="bar-log" aria-live="polite">${lines}${empty}</div>
+      </div>` : ""}
+      ${lastHtml ? `<div class="agent-log" id="bar-log" aria-live="polite">${lastHtml}</div>` : ""}
       ${showPending && s ? pendingCard(s) : ""}`,
   };
 }
@@ -1211,25 +1517,11 @@ function renderBar(): void {
   const status = root.querySelector<HTMLElement>("#bar-status");
   if (status) status.textContent = barStatus();
   root.classList.toggle("is-live", ui.listening || ui.speaking || ui.ttsState === "loading" || ui.aiThinking);
-  const toggle = root.querySelector<HTMLButtonElement>("#bar-history-toggle");
-  if (toggle) {
-    toggle.textContent = `${L("bar_history")} (${ui.lines.length})`;
-    toggle.hidden = ui.view.name === "home";
-    toggle.setAttribute("aria-expanded", String(ui.barOpen));
-  }
   const panel = root.querySelector<HTMLElement>("#bar-panel");
   if (panel) {
     const o = barPanelHtml(saved.session);
-    const log = panel.querySelector<HTMLElement>("#bar-log");
-    const keep = log ? log.scrollTop : 0;
     panel.innerHTML = o.html;
     panel.hidden = !o.show;
-    const next = panel.querySelector<HTMLElement>("#bar-log");
-    if (next) {
-      // A new line scrolls to the newest message; otherwise the reader's place is kept.
-      next.scrollTop = ui.lines.length !== lastLogCount ? next.scrollHeight : keep;
-    }
-    lastLogCount = ui.lines.length;
   }
   syncHomeSlot(root);
   root.style.setProperty("--bar-h", `${root.offsetHeight}px`);
@@ -1404,9 +1696,7 @@ function pendingCard(s: Session): string {
 
 /** The Voice-First Conversational AI Stage (shared on Home & Talk). */
 function voiceAgentStage(s: Session): string {
-  const lastAppIdx = ui.lines.map((l, i) => (l.who === "app" ? i : -1)).filter((i) => i >= 0).pop();
-  const lastApp = lastAppIdx !== undefined ? ui.lines[lastAppIdx] : null;
-  const lastYou = [...ui.lines].reverse().find((l) => l.who === "you") ?? null;
+  const lastMsg = ui.lines[ui.lines.length - 1] ?? null;
   const phase = orbPhase(voice.phase);
   const waving = phase === "listening" || phase === "speaking" || phase === "understanding";
   const orbInner = waving
@@ -1427,13 +1717,12 @@ function voiceAgentStage(s: Session): string {
       <button id="voice-orb" class="orb-btn orb-${phase}${ui.listening ? " is-listening" : ""}${ui.speaking || ui.ttsState === "loading" ? " is-speaking" : ""}" data-act="mic" aria-label="${esc(L("mic"))}">
         ${orbInner}
       </button>
-      ${lastApp
-        ? `<div class="live-caption" aria-live="polite"><p>${esc(lastApp.text)}</p></div>`
+      ${lastMsg
+        ? `<div class="last-msg-caption ${lastMsg.who === "you" ? "is-you" : "is-app"}" aria-live="polite"><span class="last-msg-tag">${esc(lastMsg.who === "you" ? L("you_said") : L("home_title"))}</span><p>${esc(lastMsg.text)}</p></div>`
         : `<p class="caption-sub">${esc(L("mic"))} — ${esc(L("type_placeholder"))}</p>`}
       <button id="stop-voice-btn" class="mini-pill stop" data-act="stop-voice" ${ui.speaking || ui.ttsState === "loading" ? "" : "hidden"}>${ICO.x}<span>${esc(L("stop_voice"))}</span></button>
     </div>
     ${ui.view.name === "home" && ui.typeOpen ? `<div id="home-bar-slot" class="home-bar-slot" aria-hidden="true"></div>` : ""}
-    ${lastYou ? `<div class="you-strip"><span class="you-tag">${esc(L("you_said"))}</span><span class="you-text">${esc(lastYou.text)}</span></div>` : ""}
     ${pendingCard(s)}
     ${notice()}
     <div class="thumb-dock">
@@ -1582,6 +1871,11 @@ function emptyState(text: string, action: string): string {
   return `<div class="empty-state"><p>${esc(text)}</p>${action}</div>`;
 }
 
+function screenSpeakBtn(): string {
+  if (!ttsSupported() || !ui.voiceOut) return "";
+  return `<button type="button" class="mini-pill" data-act="speak">${ICO.volOn}<span>${esc(L("briefing_sunao"))}</span></button>`;
+}
+
 function khataView(s: Session): string {
   const chips = (Object.keys(CHIP_LABEL) as KhataChip[]).map((k) =>
     `<button class="chip-btn" data-act="khata-chip" data-chip="${k}" aria-pressed="${ui.chip === k}">${esc(L(CHIP_LABEL[k]))}</button>`).join("");
@@ -1591,6 +1885,7 @@ function khataView(s: Session): string {
     <div class="toolbar">
       <label class="sr" for="search">${esc(L("search"))}</label>
       <input id="search" type="search" placeholder="${esc(L("search"))}" value="${esc(ui.query)}" autocomplete="off">
+      ${screenSpeakBtn()}
       <button class="btn-primary" data-act="toggle-new" aria-expanded="${ui.newOpen}">${esc(L("new_customer"))}</button>
     </div>
     <div class="chip-row" role="group">${chips}</div>
@@ -1617,9 +1912,12 @@ function customerView(s: Session, id: string): string {
   return `<section class="panel-stack enter">
     ${notice()}
     <div class="panel panel-stack">
-      <div>
-        <span class="metric-label">${esc(c.name)}</span>
-        <strong class="metric-val ${b > 0 ? "due-text" : b < 0 ? "adv-text" : ""}">${esc(balanceText(b))}</strong>
+      <div class="panel-head">
+        <div>
+          <span class="metric-label">${esc(c.name)}</span>
+          <strong class="metric-val ${b > 0 ? "due-text" : b < 0 ? "adv-text" : ""}">${esc(balanceText(b))}</strong>
+        </div>
+        ${screenSpeakBtn()}
       </div>
       <div class="pair">
         <button class="btn-primary" data-act="prefill" data-text="${esc(c.name)} ne ">${esc(L("payment_btn"))}</button>
@@ -1755,7 +2053,10 @@ function billsView(s: Session): string {
       <span class="badge ${b.status === "cancelled" ? "zero" : "due"}">${esc(money(b.totalPaise))}${b.status === "cancelled" ? ` · ${esc(L("cancelled"))}` : ""}</span>
     </button></li>`;
   }).join("");
-  return `<section class="panel enter"><ul class="ledger-list">${rows}</ul></section>`;
+  return `<section class="panel enter">
+    <div class="panel-head"><h2>${esc(L("bills_today"))} (${s.ledger.bills.length})</h2>${screenSpeakBtn()}</div>
+    <ul class="ledger-list">${rows}</ul>
+  </section>`;
 }
 
 function billView(s: Session, id: string): string {
@@ -1817,6 +2118,7 @@ function billView(s: Session, id: string): string {
           ${doc.shop.address ? `<p class="receipt-meta">${esc(doc.shop.address)}</p>` : ""}
           ${doc.shop.gstin ? `<p class="receipt-meta">GSTIN: ${esc(doc.shop.gstin)}</p>` : ""}
         </div>
+        ${screenSpeakBtn()}
         <div class="receipt-num">
           <strong>${esc(doc.number)}</strong>
           <span>${esc(doc.dateText)} · ${esc(doc.timeText)}</span>
@@ -2038,7 +2340,25 @@ function onboardingWizardView(): string {
     </div>`;
   }
 
+  const phase = orbPhase(voice.phase);
+  const waving = phase === "listening" || phase === "speaking" || phase === "understanding";
+  const orbInner = waving
+    ? `<span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i></span>`
+    : ICO.mic;
+  const onbPrompt = onboardingPromptText(step, curLang);
+
   return `<section class="setup-shell panel-stack enter">
+    <div class="onb-voice-bar">
+      <button id="voice-orb" type="button" class="mini-orb orb-${phase}${ui.listening ? " is-listening" : ""}${ui.speaking || ui.ttsState === "loading" ? " is-speaking" : ""}" data-act="mic" aria-label="${esc(L("mic"))}">${orbInner}</button>
+      <div class="onb-voice-copy">
+        <span id="orb-status" class="orb-status${ui.listening ? " is-live" : ""}">${esc(ui.listening ? L("orb_listening") : L("orb_tap_to_speak"))}</span>
+        <p class="onb-voice-prompt">${esc(onbPrompt)}</p>
+      </div>
+      <div class="onb-voice-btns">
+        <button type="button" class="mini-pill" data-act="speak">${ICO.volOn}<span>${esc(L("briefing_sunao"))}</span></button>
+        <button id="stop-voice-btn" type="button" class="mini-pill stop" data-act="stop-voice" ${ui.speaking || ui.ttsState === "loading" ? "" : "hidden"}>${ICO.x}<span>${esc(L("stop_voice"))}</span></button>
+      </div>
+    </div>
     <div class="onb-demo-bar">
       <span>${esc(L("onb_demo_banner"))}</span>
       <button type="button" class="btn-primary" data-act="onb-demo-full">${ICO.bolt}<span>${esc(L("onb_demo_full"))}</span></button>
@@ -2107,7 +2427,10 @@ function setupView(s: Session | null): string {
         </div>
       </details>
     </form>
-    <button class="link-btn" type="button" data-act="backup">${esc(L("backup_btn"))}</button>
+    <div class="pair">
+      <button class="link-btn" type="button" data-act="backup">${esc(L("backup_btn"))}</button>
+      <button class="link-btn" type="button" data-act="reset-shop">${esc(currentLang() === "hi" ? "नई दुकान शुरू करें" : "New Shop / Reset")}</button>
+    </div>
   </section>`;
 }
 
@@ -2176,6 +2499,24 @@ function render(): void {
   renderBar();
 }
 
+function resetToOnboarding(): void {
+  stopSpeech();
+  saved = { profile: null, session: null };
+  ui.lines = [];
+  ui.suggestions = [];
+  ui.notices.clear();
+  ui.confirm = null;
+  ui.activeDraft = null;
+  ui.payableFormOpen = false;
+  ui.onbStep = 1;
+  ui.setupRows = [];
+  ui.setupDraft = draftFromSaved();
+  ui.view = { name: "setup" };
+  persist();
+  render();
+  speakReply(onboardingPromptText(1, currentLang()));
+}
+
 function goto(view: View): void {
   if (view.name === "talk") ui.barOpen = true;
   if (view.name === "home") ui.barOpen = false;
@@ -2189,6 +2530,9 @@ function goto(view: View): void {
   ui.view = view;
   render();
   if (typeof window !== "undefined") window.scrollTo(0, 0);
+  if (ui.continuous && ui.voiceOut && saved.session && view.name !== "home" && view.name !== "talk") {
+    speakReply(readCurrentScreenAloud(saved.session, view));
+  }
 }
 
 // ---------- event wiring ----------
@@ -2240,9 +2584,15 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "speak": {
-      const idx = Number(el.dataset.i);
-      const line = ui.lines[idx];
-      if (line) speakReply(line.text);
+      if (el.dataset.i !== undefined) {
+        const idx = Number(el.dataset.i);
+        const line = ui.lines[idx];
+        if (line) speakReply(line.text);
+      } else if (!saved.session) {
+        speakReply(onboardingPromptText(ui.onbStep, currentLang()));
+      } else {
+        speakReply(readCurrentScreenAloud(saved.session));
+      }
       break;
     }
     case "mic": void listen(); break;
@@ -2283,6 +2633,7 @@ document.addEventListener("click", (e) => {
     case "rev-cancel": ui.confirm = null; render(); break;
     case "cancel-ask": ui.confirm = `cancel:${id}`; render(); break;
     case "backup": downloadBackup(); break;
+    case "reset-shop": resetToOnboarding(); break;
     case "share": {
       const s = saved.session; const b = s?.ledger.bills.find((x) => x.id === id);
       if (s && saved.profile && b) void shareBill(billText(s, saved.profile, b));
