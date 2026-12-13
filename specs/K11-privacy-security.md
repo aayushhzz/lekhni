@@ -39,5 +39,6 @@
   - a server query without a shop id is rejected;
   - the logger refuses a payload containing a phone number pattern or a `transcript` field;
   - a customer deletion removes the phone and name and keeps the ledger totals;
-  - a counter-role user cannot delete a customer.
+  - a counter-role user cannot delete a customer;
+  - `src/security/logCalls.test.ts`: no app module calls `console` directly, so every log goes through the logger.
 - Legal gate: a lawyer's review of the processor agreement and the consent text, recorded in `docs/legal-review.md` before the pilot starts.
