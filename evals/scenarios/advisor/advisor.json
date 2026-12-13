@@ -1,0 +1,1556 @@
+[
+  {
+    "id": "en-remind_only",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "remind"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "en-no_consent",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": null,
+        "consent": false
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "collect_phone"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "en-short_cash",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test tempo bhada",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": {
+      "paise": 20000,
+      "asOf": "2026-12-13"
+    },
+    "expect": {
+      "types": [
+        "ask"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "en-unknown_cash",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test supplier kharcha",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": null,
+    "expect": {
+      "types": [
+        "ask"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "en-paid_commitment_hint",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test bijli bill",
+        "amountPaise": 5000,
+        "dueDate": "2026-12-20",
+        "paid": true
+      }
+    ],
+    "cash": null,
+    "expect": {
+      "types": [
+        "add_commitment"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "en-concentration_single",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 50000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "info",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  },
+  {
+    "id": "en-shortage_plus_remind",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [
+      {
+        "label": "Test tempo bhada",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": {
+      "paise": 20000,
+      "asOf": "2026-12-13"
+    },
+    "expect": {
+      "types": [
+        "ask",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  },
+  {
+    "id": "en-many_overdue",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      },
+      {
+        "id": "c5",
+        "name": "Test Customer 5",
+        "phone": "+91 90000 00005",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c5",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "remind"
+      ],
+      "shown": 3,
+      "more": 2
+    }
+  },
+  {
+    "id": "en-nothing_due",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [],
+      "shown": 0,
+      "more": 0
+    }
+  },
+  {
+    "id": "en-remind_and_phone",
+    "lang": "en",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": null,
+        "consent": false
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "collect_phone",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-remind_only",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "remind"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-no_consent",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": null,
+        "consent": false
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "collect_phone"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-short_cash",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test tempo bhada",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": {
+      "paise": 20000,
+      "asOf": "2026-12-13"
+    },
+    "expect": {
+      "types": [
+        "ask"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-unknown_cash",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test supplier kharcha",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": null,
+    "expect": {
+      "types": [
+        "ask"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-paid_commitment_hint",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test bijli bill",
+        "amountPaise": 5000,
+        "dueDate": "2026-12-20",
+        "paid": true
+      }
+    ],
+    "cash": null,
+    "expect": {
+      "types": [
+        "add_commitment"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-concentration_single",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 50000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "info",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-shortage_plus_remind",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [
+      {
+        "label": "Test tempo bhada",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": {
+      "paise": 20000,
+      "asOf": "2026-12-13"
+    },
+    "expect": {
+      "types": [
+        "ask",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-many_overdue",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      },
+      {
+        "id": "c5",
+        "name": "Test Customer 5",
+        "phone": "+91 90000 00005",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c5",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "remind"
+      ],
+      "shown": 3,
+      "more": 2
+    }
+  },
+  {
+    "id": "hinglish-nothing_due",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [],
+      "shown": 0,
+      "more": 0
+    }
+  },
+  {
+    "id": "hinglish-remind_and_phone",
+    "lang": "hinglish",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": null,
+        "consent": false
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "collect_phone",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-remind_only",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "remind"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-no_consent",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": null,
+        "consent": false
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "collect_phone"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-short_cash",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test tempo bhada",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": {
+      "paise": 20000,
+      "asOf": "2026-12-13"
+    },
+    "expect": {
+      "types": [
+        "ask"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-unknown_cash",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test supplier kharcha",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": null,
+    "expect": {
+      "types": [
+        "ask"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-paid_commitment_hint",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [],
+    "entries": [],
+    "commitments": [
+      {
+        "label": "Test bijli bill",
+        "amountPaise": 5000,
+        "dueDate": "2026-12-20",
+        "paid": true
+      }
+    ],
+    "cash": null,
+    "expect": {
+      "types": [
+        "add_commitment"
+      ],
+      "shown": 1,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-concentration_single",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 50000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "info",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-shortage_plus_remind",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [
+      {
+        "label": "Test tempo bhada",
+        "amountPaise": 80000,
+        "dueDate": "2026-12-16"
+      }
+    ],
+    "cash": {
+      "paise": 20000,
+      "asOf": "2026-12-13"
+    },
+    "expect": {
+      "types": [
+        "ask",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-many_overdue",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      },
+      {
+        "id": "c5",
+        "name": "Test Customer 5",
+        "phone": "+91 90000 00005",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c5",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "remind"
+      ],
+      "shown": 3,
+      "more": 2
+    }
+  },
+  {
+    "id": "hi-nothing_due",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": "+91 90000 00002",
+        "consent": true
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [],
+      "shown": 0,
+      "more": 0
+    }
+  },
+  {
+    "id": "hi-remind_and_phone",
+    "lang": "hi",
+    "now": "2026-12-13T10:00:00+05:30",
+    "customers": [
+      {
+        "id": "c1",
+        "name": "Test Customer 1",
+        "phone": "+91 90000 00001",
+        "consent": true
+      },
+      {
+        "id": "c2",
+        "name": "Test Customer 2",
+        "phone": null,
+        "consent": false
+      },
+      {
+        "id": "c3",
+        "name": "Test Customer 3",
+        "phone": "+91 90000 00003",
+        "consent": true
+      },
+      {
+        "id": "c4",
+        "name": "Test Customer 4",
+        "phone": "+91 90000 00004",
+        "consent": true
+      }
+    ],
+    "entries": [
+      {
+        "customerId": "c1",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c2",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-11-13T10:00:00+05:30"
+      },
+      {
+        "customerId": "c3",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      },
+      {
+        "customerId": "c4",
+        "kind": "credit_sale",
+        "amountPaise": 10000,
+        "createdAt": "2026-12-12T10:00:00+05:30"
+      }
+    ],
+    "commitments": [],
+    "cash": null,
+    "expect": {
+      "types": [
+        "collect_phone",
+        "remind"
+      ],
+      "shown": 2,
+      "more": 0
+    }
+  }
+]
