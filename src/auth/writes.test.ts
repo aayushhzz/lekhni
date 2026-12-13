@@ -155,7 +155,7 @@ describe("guarded setup and customer writes", () => {
 
   it("a write on another shop's customer is refused", async () => {
     const s = await setupShop(NOW);
-    const foreign: CustomerRecord[] = [{ id: "c9", shopId: "other", name: "Asha", phone: null, consent: null, deletedAt: null }];
+    const foreign: CustomerRecord[] = [{ id: "c9", shopId: "other", name: "Asha", phone: null, consent: null, deletedAt: null, source: "typed", aliases: [], contactRef: null, whatsappOptIn: null }];
     expect(() => deleteCustomer(s.owner.actor, foreign, "c9", NOW_ISO)).toThrow(/another shop/);
   });
 });

@@ -25,12 +25,11 @@ const sameSet = (a: string[], b: string[]) => {
 export function matchCustomers(customers: Customer[], name: string): Customer[] {
   const q = nameTokens(name);
   if (q.length === 0) return [];
-  const exact = customers.filter((c) => sameSet(nameTokens(c.name), q));
+  // The name and each alias are tried; a customer matches if any of them fits.
+  const forms = (c: Customer) => [c.name, ...(c.aliases ?? [])].map(nameTokens);
+  const exact = customers.filter((c) => forms(c).some((ct) => sameSet(ct, q)));
   if (exact.length > 0) return exact;
-  return customers.filter((c) => {
-    const ct = nameTokens(c.name);
-    return q.every((w) => ct.includes(w));
-  });
+  return customers.filter((c) => forms(c).some((ct) => q.every((w) => ct.includes(w))));
 }
 
 export function findItem(items: Item[], name: string): Item | null {

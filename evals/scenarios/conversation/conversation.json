@@ -135,4 +135,5 @@
         "expect": { "outcome": "info", "reply": ["Sharma ₹120"], "entries": 0 } }
     ]
   }
+  ,{"id": "customer_alias_resolves", "customers": [{"id": "c-ramesh", "name": "Ramesh Kumar", "phoneLast4": "5521", "lastVisit": null, "aliases": ["Sharma"]}, {"id": "c-priya", "name": "Priya", "phoneLast4": null, "lastVisit": null}], "turns": [{"at": "2026-11-29T10:00:00+05:30", "utterance": "Sharma ji ko do kilo atta, 120 rupaye, udhaar", "expect": {"outcome": "readback", "reply": ["Ramesh Kumar", "₹120"], "readbackTotal": 12000, "pending": "confirm", "entries": 0}}, {"at": "2026-11-29T10:00:05+05:30", "utterance": "haan", "expect": {"outcome": "saved", "reply": ["LKH/2026-27/0001"], "entries": 1, "bills": 1, "pending": null, "balance": {"customer": "Ramesh Kumar", "paise": 12000}}}]}
 ]

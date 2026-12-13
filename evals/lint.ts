@@ -8,7 +8,7 @@ const TURN_KEYS = ["at", "utterance", "expect"];
 const PARSE_KEYS = ["id", "utterance", "expect"];
 // Scenario-level keys the conversation runner reads (evals/conversation.eval.test.ts): optional overrides of the shop fixture.
 const CONV_KEYS = ["id", "turns", "lang", "customers", "items"];
-const CUSTOMER_KEYS = ["id", "name", "phoneLast4", "lastVisit"];
+const CUSTOMER_KEYS = ["id", "name", "phoneLast4", "lastVisit", "aliases"]; // aliases: K16 §5
 const ITEM_KEYS = ["name", "aliases", "unit", "taxRatePercent", "defaultPaise"];
 const SHOP_FILE_KEYS = ["shop", "customers", "items"];
 const BALANCE_KEYS = ["customer", "paise"];
@@ -63,7 +63,7 @@ function lintShop(doc: unknown): string[] {
   const out = unknownKeys(doc, SHOP_FILE_KEYS, "shop.json");
   if (isObj(doc.shop)) out.push(...unknownKeys(doc.shop, ["id", "prefix"], "shop.json.shop"));
   if (Array.isArray(doc.customers)) {
-    doc.customers.forEach((c, i) => isObj(c) && out.push(...unknownKeys(c, ["id", "name", "phoneLast4", "lastVisit"], `shop.json.customers[${i}]`)));
+    doc.customers.forEach((c, i) => isObj(c) && out.push(...unknownKeys(c, ["id", "name", "phoneLast4", "lastVisit", "aliases"], `shop.json.customers[${i}]`)));
   }
   if (Array.isArray(doc.items)) {
     doc.items.forEach((it, i) =>

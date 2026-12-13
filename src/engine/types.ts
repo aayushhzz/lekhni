@@ -13,6 +13,7 @@ export interface Customer {
   name: string;
   phoneLast4: string | null; // only to tell two customers apart (C3); the full number is never kept here
   lastVisit: string | null;  // YYYY-MM-DD
+  aliases?: string[];        // spoken variants; matched like the name (K16 §5)
 }
 
 export interface Item {

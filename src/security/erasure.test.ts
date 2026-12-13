@@ -61,7 +61,7 @@ describe("customer erasure (K11 §1)", () => {
 
   it("refuses a customer from another shop", async () => {
     const { s, ledger } = await fixture();
-    const foreign: CustomerRecord[] = [{ id: "c9", shopId: "other", name: "Asha", phone: null, consent: null, deletedAt: null }];
+    const foreign: CustomerRecord[] = [{ id: "c9", shopId: "other", name: "Asha", phone: null, consent: null, deletedAt: null, source: "typed", aliases: [], contactRef: null, whatsappOptIn: null }];
     expect(() => eraseCustomer(s.owner.actor, foreign, ledger, "c9", NOW_ISO)).toThrow(/another shop/);
   });
 });
