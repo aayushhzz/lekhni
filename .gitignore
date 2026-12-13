@@ -29,3 +29,6 @@ pilot/local/
 
 # Local judging & prize context
 docs/JUDGING.md
+
+# Generated eval reports
+evals/*-report.json

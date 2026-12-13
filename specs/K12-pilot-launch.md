@@ -41,7 +41,7 @@
 - Not to be tested in pilot: paid ads. The target is a shop that is already visited.
 
 ## 6. Market-size claims
-- Every number in the deck or pitch (store count, market value) comes with a source and a date. The "12 to 13 million kirana stores" figure is checked against a current published source before use. Until checked, the deck says "millions of kirana stores" and nothing more precise.
+- Every number in the deck or pitch (store count, market value) comes with a source and a date. The target-market size (GST-registered B2B traders and wholesalers) is checked against a current published source before use. Until checked, the deck says "millions of kirana stores" and nothing more precise.
 
 ## 7. Pilot exit review (end of week 4)
 - Go, keep iterating, or stop, decided on the measures in §3 and the price test in §4. The decision and its evidence are written in `docs/pilot-review.md`.

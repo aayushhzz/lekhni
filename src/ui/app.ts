@@ -687,16 +687,16 @@ function runOnboardingVoice(text: string): void {
       speakReply(lang === "hi" ? "व्यापारी चुना गया।" : "Trader preset selected.");
       return;
     }
+    if (/\b(kirana|dukaan)\b/i.test(low) && low.split(/\s+/).length <= 2) {
+      ui.onbPreset = "trader";
+      render();
+      speakReply(lang === "hi" ? "व्यापारी चुना गया।" : "Trader preset selected.");
+      return;
+    }
     if (/\b(service|services|freelance)\b/i.test(low)) {
       ui.onbPreset = "service";
       render();
       speakReply(lang === "hi" ? "सर्विस चुना गया।" : "Services preset selected.");
-      return;
-    }
-    if (/\b(retail|kirana|dukaan|shop)\b/i.test(low) && low.split(/\s+/).length <= 2) {
-      ui.onbPreset = "retail";
-      render();
-      speakReply(lang === "hi" ? "किराना चुना गया।" : "Retail kirana preset selected.");
       return;
     }
     ui.setupDraft.shopName = clean;

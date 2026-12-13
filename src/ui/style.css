@@ -670,15 +670,38 @@ input:focus, select:focus, textarea:focus {
   --motion-enter: 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --motion-exit: 200ms cubic-bezier(0.4, 0, 1, 1);
 }
+/* Floating Lekhni circle: always on screen, bottom right. Tapping it opens the agent sheet from any page. */
 .agent-bar {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 40;
-  background: color-mix(in srgb, var(--bg) 86%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--line);
-  transition: transform var(--motion-enter);
-  will-change: transform;
+  position: fixed; right: 0; bottom: 0; left: auto; top: auto; z-index: 40;
+  width: 0; height: 0; pointer-events: none;
 }
+.agent-bar[hidden] { display: none; }
+.agent-fab {
+  position: fixed; right: 18px; bottom: 18px; pointer-events: auto;
+  width: 58px; height: 58px; border-radius: 50%; border: 0; padding: 0;
+  background: var(--primary); color: var(--primary-fg);
+  font: 700 24px/1 var(--font-sans); box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  display: grid; place-items: center; cursor: pointer;
+}
+.agent-fab[hidden] { display: none; }
+.agent-fab.is-live { box-shadow: 0 0 0 5px var(--primary-soft), 0 8px 24px rgb(0 0 0 / 0.22); }
+.agent-sheet {
+  position: fixed; right: 16px; bottom: 88px; pointer-events: auto;
+  width: min(420px, calc(100vw - 32px)); max-height: min(70dvh, 620px); overflow-y: auto;
+  display: grid; gap: 10px; padding: 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.28);
+}
+.agent-sheet[hidden] { display: none; }
+.agent-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.agent-sheet .agent-form { padding: 0; }
+.agent-card { display: grid; gap: 8px; }
+.agent-you { margin: 0; font-size: 13px; color: var(--muted); }
+.agent-empty { margin: 0; font-size: 14px; color: var(--muted); }
+.reply-card { padding: 10px 12px; border-radius: 12px; background: var(--surface-alt); border: 1px solid var(--line); }
+.reply-head { margin: 0; font-weight: 700; font-size: 15px; line-height: 1.35; color: var(--ink); }
+.reply-points { margin: 6px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.reply-points li + li { margin-top: 2px; }
 /* The bar takes its left and right edges from the page's main column (set by JS, see alignBarToColumn), so it lines up at every width. */
 .agent-form {
   display: flex; align-items: center; gap: 8px;

@@ -280,7 +280,7 @@ export function recordReminderEvent(
   return nextReminder(state, event, nowIso);
 }
 
-const BRIEFING_RE = /\b(morning briefing|briefing|subah ka hisaab|kal ka hisaab|सुबह का हिसाब)\b/i;
+const BRIEFING_RE = /\b(morning briefing|briefing|subah ka hisaab|kal ka hisaab|hisaab sunao|sunao|सुबह का हिसाब|सुनाओ)\b/i;
 const CASH_RE = /\b(cash check|shortage|koi dikkat|कैश चेक|कमी)\b/i;
 const ADVISE_RE = /\b(what should i do|kya karna chahiye|suggestions|advisor|advice|क्या करना चाहिए|सुझाव)\b/i;
 const REMIND_RE = /\b(remind|reminder|yaad dilao|याद दिलाओ|रिमाइंडर)\b/i;

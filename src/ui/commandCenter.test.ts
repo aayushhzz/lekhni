@@ -9,7 +9,7 @@ const NOW = "2026-12-13T10:30:00+05:30";
 const TODAY = "2026-12-13";
 
 describe("K29 command center: intelligence pulse", () => {
-  it.each<BusinessType>(["trader", "service", "retail"])("pulse for preset '%s' is one line and routes to a known phrase", (bType) => {
+  it.each<BusinessType>(["trader", "service"])("pulse for preset '%s' is one line and routes to a known phrase", (bType) => {
     const saved = buildDemoSaved("en", TODAY, bType);
     const snap = computeIntel(saved, NOW)!;
     const p = pulseFor(snap, snap.names, "en");

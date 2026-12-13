@@ -1,6 +1,6 @@
 # K06 — Voice input and speech provider
 
-**Goal:** get a reliable Hinglish transcript from a shopkeeper's voice at a counter with background noise, at a cost that fits a ₹99 to ₹199 monthly fee.
+**Goal:** get a reliable Hinglish transcript from a shopkeeper's voice at a counter with background noise, at a cost that fits the B2B monthly fee (`docs/PIVOT.md` §9).
 **Depends on:** K01 open decision "speech provider". **Budget:** 2 h for the adapter and a measurement plan. Real choice made after the measurement in §4.
 
 ## 1. The adapter

@@ -1,6 +1,6 @@
 # Lekhni
 
-Voice-first khata (credit ledger) and GST-ready billing for Indian kirana shops. Speak or type a sale, a credit or a payment in Hindi, Hinglish or English, and get a correct khata entry and a bill.
+An AI cash-flow and receivables assistant for Indian B2B traders, wholesalers and service contractors. Speak or type a credit sale, a payment or a supplier due in Hindi, Hinglish or English, and get a correct khata entry, a bill where a tax rate is set, and a view of what is due and where cash falls short. Product scope: [docs/PIVOT.md](docs/PIVOT.md).
 
 **Live app:** https://lekhni.aayushacc5.workers.dev  
 **Demo video:** https://youtu.be/iWxXVxmbZN4
@@ -58,7 +58,7 @@ Nothing is required. `.env.example` lists the only build-time switches, all with
 ## Demo video and deck
 
 - Demo video: https://youtu.be/iWxXVxmbZN4
-- Pitch deck: [docs/PITCH-DECK.md](docs/PITCH-DECK.md)
+- Pitch: [docs/PITCH-DECK.md](docs/PITCH-DECK.md)
 
 ## Repository layout
 
@@ -69,4 +69,4 @@ Nothing is required. `.env.example` lists the only build-time switches, all with
 
 ## Status
 
-Hackathon submission build. The khata, billing and parser logic is tested. Items still open are listed in `docs/HANDOFF.md`, including the accountant review of tax settings.
+Pre-pilot. The ledger, billing, parser and advisor are tested. Open items, including the accountant review of tax settings, are in `docs/HANDOFF.md`.

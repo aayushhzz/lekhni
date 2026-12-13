@@ -9,7 +9,7 @@ export interface LineInput {
   taxRatePercent: number | null;
   intraState: boolean;     // true: CGST + SGST, false: IGST
   /**
-   * true: unitPricePaise is the MRP, which already includes tax (retail kirana pricing, K14 §2).
+   * true: unitPricePaise is the MRP, which already includes tax (MRP-priced retail items, K14 §2).
    * The line total is the MRP times quantity, and the taxable value is back-calculated from it.
    */
   priceIncludesTax?: boolean;

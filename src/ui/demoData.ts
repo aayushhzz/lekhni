@@ -1,4 +1,4 @@
-// Pre-seeded realistic multi-week demo workspaces for 3 Indian SMB presets (Trader, Service, Retail).
+// Pre-seeded realistic multi-week demo workspaces for 3 Indian SMB presets (Trader, Service).
 // Every ledger entry goes through K03 APIs (issueBill / appendEntry) with confirmedByUser: true.
 import { computeLine } from "../domain/tax";
 import { perUnitBase } from "../domain/units";
@@ -78,12 +78,6 @@ export function buildDemoSaved(
       { id: "demo-c2", name: "Nova Retail", phoneLast4: "8840", lastVisit: dateOnly(-1) },
       { id: "demo-c3", name: "Greenfield Realty", phoneLast4: "2190", lastVisit: dateOnly(-33) },
       { id: "demo-c4", name: "Urban Cafe", phoneLast4: "6401", lastVisit: dateOnly(0) },
-    ],
-    retail: [
-      { id: "demo-c1", name: "Sharma ji", phoneLast4: "4821", lastVisit: dateOnly(-36) },
-      { id: "demo-c2", name: "Verma ji", phoneLast4: "9104", lastVisit: dateOnly(-1) },
-      { id: "demo-c3", name: "Priya", phoneLast4: "3319", lastVisit: dateOnly(0) },
-      { id: "demo-c4", name: "Ramesh Yadav", phoneLast4: "7750", lastVisit: dateOnly(-1) },
     ],
   };
 

@@ -11,7 +11,7 @@ import type { CommitmentState } from "../problems/commitments";
 import type { CashOnHand } from "../problems/detect";
 import type { AdvisorMemory } from "../advisor/memory";
 
-export type BusinessType = "trader" | "service" | "retail";
+export type BusinessType = "trader" | "service";
 
 export const STORAGE_KEY = "lekhni.v1";
 
@@ -213,7 +213,7 @@ export function parseTaxPercent(text: string): number | null | undefined {
 }
 
 /**
- * Common kirana starter items (MRP-inclusive default prices, tax rate left null per L5 until shopkeeper confirms).
+ * Common starter items for the B2B presets (MRP-inclusive default prices, tax rate left null per L5 until shopkeeper confirms).
  * Shopkeepers can load these in one tap during onboarding instead of typing items manually.
  */
 export const STARTER_ITEMS: Item[] = [

@@ -9,7 +9,7 @@ const NOW = "2026-12-13T10:30:00+05:30";
 const TODAY = "2026-12-13";
 
 describe("SMB Presets & Financial Intelligence", () => {
-  it.each<BusinessType>(["trader", "service", "retail"])(
+  it.each<BusinessType>(["trader", "service"])(
     "buildDemoSaved('%s') passes all ledger invariants and fires intelligence",
     (bType) => {
       const saved = buildDemoSaved("en", TODAY, bType);

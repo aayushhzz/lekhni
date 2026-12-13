@@ -9,7 +9,7 @@
 
 ## 1. Intent & Why
 
-Lekhni is a voice-first khata (credit ledger) and GST-ready billing app for Indian kirana shops (Hindi, Hinglish, English). Today, voice works as a secondary feature bolted onto a multi-screen, button-heavy UI: there is both a Voice Orb *and* a separate bottom Agent Bar, 4 home nav tiles, 4 mini-pills under the orb, a separate Talk view vs. Home view, and traditional action buttons across every screen.
+Lekhni is a voice-first khata (credit ledger) and GST-ready billing app for Indian B2B traders (Hindi, Hinglish, English). Today, voice works as a secondary feature bolted onto a multi-screen, button-heavy UI: there is both a Voice Orb *and* a separate bottom Agent Bar, 4 home nav tiles, 4 mini-pills under the orb, a separate Talk view vs. Home view, and traditional action buttons across every screen.
 
 We want Lekhni to be **truly voice-native**:
 - **Always voice-first for all work:** One tap starts a continuous counter session where the shopkeeper can record sales/credit/payments, open customer ledgers, check daily totals, view/share bills, and change settings purely by speaking.

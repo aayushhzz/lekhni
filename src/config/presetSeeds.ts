@@ -1,4 +1,4 @@
-// K27. Starter item values for the three SMB presets. CLAUDE.md rule 5: presets never invent a tax rate, HSN or
+// K27. Starter item values for the two B2B presets. CLAUDE.md rule 5: presets never invent a tax rate, HSN or
 // threshold. Every number below is an illustrative demo value, not a verified rate or price, so `verifiedOn` stays
 // null until a person checks it against a source. A preset copies these into the shop's own item table on load.
 import type { Item } from "../engine/types";
@@ -22,13 +22,5 @@ export const PRESET_SEEDS = {
       { name: "design", aliases: ["artwork"], unit: "pc", taxRatePercent: 18, defaultPaise: 300000, hsn: "9983" },
       { name: "install", aliases: ["fitting"], unit: "pc", taxRatePercent: 18, defaultPaise: 250000, hsn: "9954" },
     ],
-    retail: [
-      { name: "atta", aliases: ["aata", "आटा"], unit: "kg", taxRatePercent: null, defaultPaise: 4500, hsn: null },
-      { name: "chawal", aliases: ["rice", "चावल"], unit: "kg", taxRatePercent: null, defaultPaise: 6000, hsn: null },
-      { name: "cheeni", aliases: ["sugar", "चीनी"], unit: "kg", taxRatePercent: null, defaultPaise: 4800, hsn: null },
-      { name: "tel", aliases: ["oil", "तेल"], unit: "l", taxRatePercent: null, defaultPaise: 14000, hsn: null },
-      { name: "dal", aliases: ["daal", "दाल"], unit: "kg", taxRatePercent: null, defaultPaise: 13000, hsn: null },
-      { name: "doodh", aliases: ["milk", "दूध"], unit: "l", taxRatePercent: null, defaultPaise: 6600, hsn: null },
-    ],
-  } satisfies Record<"trader" | "service" | "retail", Item[]>,
+  } satisfies Record<"trader" | "service", Item[]>,
 };

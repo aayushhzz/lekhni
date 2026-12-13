@@ -807,10 +807,10 @@ function buildSystemPrompt(ctx: ScreenContext): string {
       ? "LANGUAGE & TTS RULE: Respond ONLY in clean, natural Devanagari Hindi (हिन्दी देवनागरी लिपि में) written for clear Hindi Text-to-Speech. Never output Romanized Hindi, markdown symbols, or unnecessary English words."
       : ctx.lang === "en"
         ? "LANGUAGE RULE: Respond in simple, clear, concise Indian English without markdown clutter."
-        : "LANGUAGE RULE: Respond in concise, natural Hindi or Hinglish (simple everyday kirana terms) without robotic repetition or markdown clutter.";
+        : "LANGUAGE RULE: Respond in concise, natural Hindi or Hinglish (simple everyday trade terms) without robotic repetition or markdown clutter.";
 
   return [
-    "You are Lekhni's lightweight, thoughtful assistant for an Indian kirana shopkeeper.",
+    "You are Lekhni's lightweight, thoughtful assistant for an Indian B2B trader.",
     langRule,
     "HARD RULES:",
     "1. Never mutate or claim to mutate the ledger. Money writes only happen after the shopkeeper confirms in the app.",

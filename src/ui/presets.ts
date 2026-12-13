@@ -1,4 +1,4 @@
-// 3 switchable Indian SMB presets (Anchor: B2B Trader / Wholesaler, plus Service / Contractor & Retail Shop).
+// 2 switchable Indian B2B presets (Anchor: B2B Trader / Wholesaler, plus Service / Contractor).
 import type { Item, Lang, TaxStatus } from "../engine/types";
 import type { BusinessType, Profile } from "./state";
 import { PRESET_SEEDS } from "../config/presetSeeds";
@@ -87,46 +87,9 @@ export const BUSINESS_PRESETS: Record<BusinessType, BusinessPreset> = {
       ],
     },
   },
-  retail: {
-    id: "retail",
-    title: "Retail / Kirana Shop",
-    subtitle: "Fast counter billing, regular khata & stock",
-    badge: "Retail",
-    shop: { id: "demo-retail-1", prefix: "SK", taxStatus: "unregistered" },
-    profile: {
-      name: "Sharma Kirana & General Store",
-      address: "Main Market, Sector 14, Gurugram",
-      phone: "9876543210",
-      gstin: null,
-      stateCode: null,
-      upiId: "sharmakirana@upi",
-    },
-    items: PRESET_SEEDS.items.retail,
-    quickPrompts: {
-      en: [
-        "Morning briefing",
-        "Cash check",
-        "What should I do?",
-        "Sharma ji ko 2 kg atta udhaar",
-      ],
-      hinglish: [
-        "Morning briefing sunao",
-        "Cash check karo",
-        "Kya karna chahiye?",
-        "Sharma ji ko 2 kilo atta udhaar",
-      ],
-      hi: [
-        "सुबह का हिसाब सुनाओ",
-        "कैश चेक करो",
-        "क्या करना चाहिए?",
-        "शर्मा जी को 2 किलो आटा उधार",
-      ],
-    },
-  },
 };
 
 export const PRESET_LIST: BusinessPreset[] = [
   BUSINESS_PRESETS.trader,
   BUSINESS_PRESETS.service,
-  BUSINESS_PRESETS.retail,
 ];

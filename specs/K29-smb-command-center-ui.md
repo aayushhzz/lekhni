@@ -4,7 +4,7 @@
 **Depends on:** K19, K20, K21, K22, K23, K24, K25, K26, K27, K28. **Budget:** 4 h.
 
 ## 1. Voice-first interaction model (extending `K25` & `K26`)
-- **Single-Canvas Home (`home`):** keeps `K26`'s centered **Living Voice Orb** (`#voice-orb`), slim topbar (`Khata · Bills · Today · ⚙`), persona switcher (`Trader · Service · Retail`), and collapsible `[⌨]` dock.
+- **Single-Canvas Home (`home`):** keeps `K26`'s centered **Living Voice Orb** (`#voice-orb`), slim topbar (`Khata · Bills · Today · ⚙`), persona switcher (`Trader · Service`), and collapsible `[⌨]` dock.
 - **1-Line Intelligence Pulse:** a single calm status pill near the Orb summarizing the top risk (e.g., `⚠ ₹35,000 cash shortfall in 3d · 2 overdue — say "What should I do?"`). Tapping it or speaking opens the active Stage Card.
 - **On-Demand Stage Cards (max 1 active below the Orb):**
   - `"Morning briefing"` / `"Aaj ka hisaab"` → **Kokoro-82M** speaks `K19` summary and shows the **Briefing Stage Card** (yesterday's sales, cash collected, receivables, 3 health pills).

@@ -1,6 +1,6 @@
 # K14 — Final-Product Design, Zero-Friction Onboarding & Conversational Voice AI
 
-**Goal:** elevate Lekhni from a functional test UI into a high-craft, voice-first Indian kirana product with unmistakable visual taste, one-step onboarding, and natural spoken AI responses — without ever compromising hard rules L1–L8.
+**Goal:** elevate Lekhni from a functional test UI into a high-craft, voice-first Indian B2B product with unmistakable visual taste, one-step onboarding, and natural spoken AI responses — without ever compromising hard rules L1–L8.
 **Depends on:** K08, K06, K12 (pilot learnings). **Status:** planned for post-pilot / final product build. Voice behaviour and layout are refined by [K18](K18-voice-native-ui.md), which wins on any conflict.
 
 ---
@@ -15,13 +15,13 @@ Follow structured art-direction guardrails (inspired by `Leonxlnx/taste-skill` a
 - **Motion & Tactility:** Restraint over spectacle — crisp 120–160 ms transitions, live voice-waveform feedback while listening/speaking, haptic tick on confirmed ledger writes.
 
 ## 2. One-Step Onboarding & Inventory Upload
-Shopkeepers must reach their first sale in **under 30 seconds** without filling repetitive forms:
+Owners must reach their first sale in **under 30 seconds** without filling repetitive forms:
 1. **Single required question:** Shop Name only. Everything else (address, phone, UPI ID, bill prefix, GSTIN/state) lives in a collapsed optional section and can be added later.
 2. **One-tap Inventory Setup:**
    - **CSV / JSON / photo-bill upload** (`name, unit, mrp, tax%, hsn`) to bulk-import an existing catalog in one action.
-   - **One-tap Kirana Starter Pack** (common staples with editable MRP-inclusive defaults) so voice billing works immediately on day 1.
+   - **One-tap starter catalogue** (common items with editable defaults) so voice billing works immediately on day 1.
 3. **MRP-Inclusive & Suggested GST Handling (Preserving L5):**
-   - Retail kirana items are priced at **MRP (GST-inclusive)**; shopkeepers should never have to manually back-calculate pre-tax rates.
+   - Items entered at **MRP (GST-inclusive)** should never have to manually back-calculate pre-tax rates.
    - For GST-registered (`regular`) shops, the app may fetch/suggest standard HSN codes and GST slabs from a verified reference lookup, **but the shopkeeper always reviews and confirms them in one tap before they are saved to the shop's item table (L5 — never auto-applied silently)**.
    - Unregistered and composition shops never see GSTIN, HSN, or tax-rate clutter.
 

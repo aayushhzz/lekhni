@@ -1,42 +1,47 @@
-# Lekhni — Round 1 Live Demo Script (2m 45s)
+# Lekhni — B2B trader demo script (about 3 minutes)
 
-> **Target runtime:** ≤ 3:00 (2:45 planned)  
-> **Stack:** 100% local — `deepseek-r1:8b` + `qwen3:8b` + `qwen3:4b-instruct` (Ollama), `Kokoro-82M` (`:5055`), `Whisper-Hindi2Hinglish-Swift-ONNX` (browser WASM), zero cloud API keys.
+Target: about 3 minutes. Story: a trader sees what is due, asks for advice, sends one reminder, and records a promise that changes the cash picture.
 
----
-
-## Pre-Demo Launch (2 commands, zero API keys)
+## Before you start
 ```bash
-~/.cache/lekhni-tts/.venv/bin/python scripts/tts_server.py &
-npm run dev
+~/.cache/lekhni-tts/.venv/bin/python scripts/tts_server.py &   # optional voice, port 5055
+npm run dev                                                    # http://localhost:5173
 ```
-Verify `http://127.0.0.1:5055/health` reports `"engine": "kokoro-82m"` and `ollama list` includes `deepseek-r1:8b`, `qwen3:8b`, `qwen3:4b-instruct`, `nomic-embed-text`.
+Check `http://127.0.0.1:5055/health` reports `"engine": "kokoro-82m"`. If the voice server or Ollama is down, the demo still runs on rules, and the app says so in one line. Say that out loud rather than hiding it.
 
----
+## Shot list
 
-## Shot-by-Shot Flow
+### 0:00–0:25 — Open on the trader
+- Click **Open full demo**. It loads *Mehta Electricals & Hardware*, a GST-registered B2B trader.
+- Say: *"B2B traders carry credit to contractors and retailers for 15 to 30 days, and pay suppliers on fixed dates. Lekhni shows where the cash gap is before it hits."*
 
-### 0:00 – 0:25 — Hook & 1-Click B2B Trader Launch
-- Open `http://localhost:5173` → click **Open full SMB demo** (loads *Mehta Electricals & Hardware*, GST-registered B2B Trader).
-- **Narration:** *"Indian B2B traders run ₹10–15 lakh/month on credit, but still juggle paper notebooks and menu-heavy ERPs. This is Lekhni — voice-first accounts, GST billing, and 100% local AI financial intelligence."*
+### 0:25–1:05 — Morning briefing and cash radar
+- Tap **Morning briefing**. The briefing shows yesterday's sales, cash collected and total receivables.
+- Point to the **Cash-Shortage Radar**: *Havells distributor bill ₹50,000, due in 3 days* against *₹15,000 cash on hand* gives a **₹35,000 shortfall**. The arithmetic is shown on screen.
+- Point to the clients who can cover it.
 
-### 0:25 – 1:05 — Voice-First Morning Triage & Cash-Shortage Radar
-- Tap the **Morning briefing** chip (or speak `"Morning briefing"`): **Kokoro-82M** speaks yesterday's sales, cash collected, and total receivables.
-- Point to the **Cash-Shortage Radar**: *Havells Distributor Bill ₹50,000 due in 3 days* vs *₹15,000 cash on hand* → **₹35,000 shortfall**, with exact arithmetic and overdue clients who cover it.
-- Tap/speak `"What should I do?"`: **AI Financial Advisor** (`AI · deepseek-r1:8b` + verifier proof strip: *"100% local · PII stripped (IDs only) · byte-for-byte number verifier active"*) recommends reminding *Patel Contractors* (42 days overdue).
+### 1:05–1:45 — Advice, then one reminder
+- Ask *"What should I do?"* The advisor names one client to remind and gives the reason in numbers.
+- Tap **Draft reminder**. The draft shows the balance, the due date and the UPI link. Nothing is sent until the owner taps send.
+- Record a **promised date** before the Havells due date and tap **Save promise**. The radar's *Promised* figure updates.
 
-### 1:05 – 1:45 — End-to-End Voice Collections & Promise Loop
-- Speak `"Remind Patel Contractors"` (or tap **Draft Reminder →**):
-  - Shows pre-filled polite message with exact balance and UPI deep-link (`mehtaelectricals@upi`).
-  - Tap **Open WhatsApp →** (owner-approved hand-off, never silent).
-  - Enter a **Promised Date** before the Havells due date → click **Save Promise** → watch **Cash-Shortage Radar** recalculate live!
+### 1:45–2:25 — Voice sale with read-back
+- Say or type *"Patel Contractors ko 5 packet wire udhaar"*.
+- The app reads back the sale and waits. Say *haan*. The entry is saved as a credit sale, and the bill number is gapless for the financial year.
+- If the item has no tax rate in the catalogue, the bill says **tax not set**. Do not claim it is GST-ready.
 
-### 1:45 – 2:20 — 3-Second Hinglish Voice Billing & Append-Only Ledger
-- Speak/tap `"Patel Contractors ko 5 packet wire udhaar"`:
-  - Deterministic parser (`K04`) produces mandatory **Read-Back Confirmation** (`L3`, never guesses `L4`).
-  - Speak/tap **Haan** → gapless FY GST invoice (`ME/...`) issued in integer paise, CGST/SGST split, PDF & UPI QR ready.
-  - Show **Ledger Proof of Integrity** on `Today` view.
+### 2:25–2:55 — Switch the business type
+- Switch from **Trader** to **Service** (*Apex Print & Signage Studio*). Same engine, different starter data.
 
-### 2:20 – 2:45 — Horizontal Market Proof (3 Switchable Personas)
-- Click **Service** (*Apex Print & Signage Studio*) and **Retail** (*Sharma Kirana & General Store*) in the top **Persona** bar.
-- **Narration:** *"One voice-first engine across traders, contractors, and retailers — 1,275 unit tests, 201 evals, zero cloud API cost. Thank you."*
+### 2:55–3:00 — Close
+- Say: *"Every number comes from the ledger. Every money entry waits for your yes. The AI suggests; you decide."*
+
+## If something goes wrong
+- **Voice fails:** use the keyboard button and type the same sentence.
+- **AI is off:** the advisor shows *Verified Rules*. Say so and continue.
+- **A number looks wrong:** undo is a reversal entry. Show it. Never edit the figure.
+
+## Do not say
+- "Files GST", "GST-ready" for a bill with no tax rate, "submitted", "approved", "guaranteed".
+- "Zero hallucination" or "$0 cost". The verifier checks numbers against the ledger; it does not check the whole answer.
+- Any kirana, retail or counter-shop framing.

@@ -1,6 +1,6 @@
 # Lekhni — agent instructions
 
-Voice-first khata (credit ledger) and GST-ready billing for kirana shops in India. Hindi, Hinglish and English. 
+AI cash-flow and receivables assistant for Indian B2B traders, wholesalers and service contractors. Hindi, Hinglish and English. Product scope: `docs/PIVOT.md`.
 
 Read first: `docs/DECISIONS.md` (locked decisions L1–L8), `specs/README.md` (build order). Then read **only the spec for the task you're on**. Work on the first unfinished item in the build order.
 

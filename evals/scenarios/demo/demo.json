@@ -1,7 +1,7 @@
 {
   "id": "k22-demo",
   "now": "2026-12-16T10:00:00+05:30",
-  "shop": { "name": "Test Kirana", "upiId": "testshop@upi" },
+  "shop": { "name": "Test Shop", "upiId": "testshop@upi" },
   "customers": [
     { "id": "d-sharma", "name": "Sharma ji", "phone": "+919800000001", "consent": true },
     { "id": "d-mohan", "name": "Mohan Lal", "phone": "+919800000002", "consent": true },

@@ -59,7 +59,7 @@ Each item: **Problem → Change → Check.** Priority P1 = before pilot, P2 = af
 **6.3 Amounts everywhere come from paise via `formatINR`**; a test greps `src/ui` for `toFixed(` and `parseFloat(` on money paths.
 
 ## 7. Onboarding handoff (P2, K14 §2)
-After shop setup, first-run offers two one-tap steps in this order: "Contacts se customer jodein" (K16) and "Kirana starter pack". Skipping either never blocks the first sale.
+After shop setup, first-run offers two one-tap steps in this order: "Contacts se customer jodein" (K16) and "Starter catalogue". Skipping either never blocks the first sale.
 
 ## 8. Accessibility and layout (P2)
 Largest system font step, 320 px width, no horizontal scroll, 48 px targets, colour never the only debt signal (K08 §5), focus order on pending cards. Re-run the K14 §4 overflow matrix after §1–§7.

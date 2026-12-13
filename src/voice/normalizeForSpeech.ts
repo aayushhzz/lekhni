@@ -1,5 +1,5 @@
 // Speech normalizer for Lekhni neural & browser TTS (hi / hinglish / en).
-// Pure: no DOM, no network, no clock. Converts currency, units, and common Hinglish kirana vocabulary
+// Pure: no DOM, no network, no clock. Converts currency, units, and common Hinglish trade vocabulary
 // into clean Devanagari (for hi/hinglish) or clear English (for en) so Piper hi_IN-rohan-medium speaks naturally.
 import type { Lang } from "../engine/types";
 
@@ -340,7 +340,7 @@ const HINGLISH_WORDS: Record<string, string> = {
   mrp: "एमआरपी",
   upi: "यूपीआई",
   hsn: "एचएसएन",
-  // Common kirana items
+  // Common staple items
   atta: "आटा",
   aata: "आटा",
   cheeni: "चीनी",

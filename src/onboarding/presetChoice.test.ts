@@ -4,8 +4,8 @@ import { BUSINESS_PRESETS } from "../ui/presets";
 import { DEFAULT_BUSINESS_TYPE, PRESET_CHOICES, starterItemsFor } from "./presetChoice";
 
 describe("onboarding preset choice (K27 §3)", () => {
-  it("offers trader, service and retail in that order, with a title and a subtitle each", () => {
-    expect(PRESET_CHOICES.map((p) => p.id)).toEqual(["trader", "service", "retail"]);
+  it("offers trader and service in that order, with a title and a subtitle each", () => {
+    expect(PRESET_CHOICES.map((p) => p.id)).toEqual(["trader", "service"]);
     for (const p of PRESET_CHOICES) {
       expect(p.title.length).toBeGreaterThan(0);
       expect(p.subtitle.length).toBeGreaterThan(0);
