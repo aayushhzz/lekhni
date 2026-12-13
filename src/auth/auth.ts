@@ -36,7 +36,7 @@ export async function requestCode(
  * (K10 §2 step 1). A wrong code uses up an attempt; three wrong codes end the challenge.
  */
 export function verifyCode(
-  state: AuthState, challengeId: string, code: string, ctx: AuthCtx,
+  state: AuthState, challengeId: string, code: string, ctx: AuthCtx, takeOverDevice = false,
 ): VerifyResult {
   const c = state.challenges.find((x) => x.id === challengeId);
   if (!c) throw new AuthError("no such code request", "unknown_challenge");
@@ -64,7 +64,11 @@ export function verifyCode(
     token, memberId: member.id, shopId: member.shopId, role: member.role,
     createdAtMs: ctx.nowMs, expiresAtMs: ctx.nowMs + SESSION_MS, revoked: false,
   };
-  s = { ...s, sessions: [...s.sessions, session] };
+  // "Naya phone" (K10 §3): the old devices of this member are signed out; the new one stays.
+  const sessions = takeOverDevice && !created
+    ? s.sessions.map((x) => (x.memberId === member.id ? { ...x, revoked: true } : x))
+    : s.sessions;
+  s = { ...s, sessions: [...sessions, session] };
   return { ok: true, state: s, token, memberId: member.id, shopId: member.shopId, role: member.role, created };
 }
 
