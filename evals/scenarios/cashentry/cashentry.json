@@ -1,0 +1,141 @@
+[
+  {
+    "id": "cash-digits",
+    "text": "cash 5,000 rakha hai",
+    "expect": {
+      "kind": "proposal",
+      "proposal": {
+        "kind": "cash.set",
+        "paise": 500000
+      }
+    }
+  },
+  {
+    "id": "cash-decimal",
+    "text": "cash 5000.50 hai",
+    "expect": {
+      "kind": "proposal",
+      "proposal": {
+        "kind": "cash.set",
+        "paise": 500050
+      }
+    }
+  },
+  {
+    "id": "cash-check-is-not-entry",
+    "text": "cash check karo",
+    "expect": null
+  },
+  {
+    "id": "cash-sale-is-not-entry",
+    "text": "cash sale 2 kg atta 100 rupaye",
+    "expect": null
+  },
+  {
+    "id": "payable-ok",
+    "text": "Havells ka bill 12000 20 tarikh tak",
+    "expect": {
+      "kind": "proposal",
+      "proposal": {
+        "kind": "payable.add",
+        "label": "Havells bill",
+        "amountPaise": 1200000,
+        "dueDate": "2026-12-20"
+      }
+    }
+  },
+  {
+    "id": "payable-day-word",
+    "text": "Havells ka bill 12000 bees tarikh tak",
+    "expect": {
+      "kind": "proposal",
+      "proposal": {
+        "kind": "payable.add",
+        "label": "Havells bill",
+        "amountPaise": 1200000,
+        "dueDate": "2026-12-20"
+      }
+    }
+  },
+  {
+    "id": "payable-iso-date",
+    "text": "bijli bill 900 2027-01-05",
+    "expect": {
+      "kind": "proposal",
+      "proposal": {
+        "kind": "payable.add",
+        "label": "bijli bill",
+        "amountPaise": 90000,
+        "dueDate": "2027-01-05"
+      }
+    }
+  },
+  {
+    "id": "payable-no-date-asks",
+    "text": "Havells ka bill 12000",
+    "expect": {
+      "kind": "clarify",
+      "reason": "payable_date"
+    }
+  },
+  {
+    "id": "payable-passed-day-rolls",
+    "text": "Havells bill 500 5 tarikh tak",
+    "expect": {
+      "kind": "proposal",
+      "proposal": {
+        "kind": "payable.add",
+        "label": "Havells bill",
+        "amountPaise": 50000,
+        "dueDate": "2027-01-05"
+      }
+    }
+  },
+  {
+    "id": "bill-dikhao-is-not-entry",
+    "text": "bill dikhao",
+    "expect": null
+  },
+  {
+    "id": "promise-ok",
+    "text": "Sharma ji 20 tarikh ko denge",
+    "expect": {
+      "kind": "proposal",
+      "proposal": {
+        "kind": "promise.record",
+        "customerId": "c1",
+        "customerName": "Test Sharma ji",
+        "promisedOn": "2026-12-20"
+      }
+    }
+  },
+  {
+    "id": "promise-unknown-client",
+    "text": "Gupta ji 20 tarikh ko denge",
+    "expect": {
+      "kind": "clarify",
+      "reason": "promise_client_none"
+    }
+  },
+  {
+    "id": "promise-two-clients",
+    "text": "Test 20 tarikh ko denge",
+    "expect": {
+      "kind": "clarify",
+      "reason": "promise_client_many"
+    }
+  },
+  {
+    "id": "promise-no-date-asks",
+    "text": "Sharma ji denge",
+    "expect": {
+      "kind": "clarify",
+      "reason": "promise_date"
+    }
+  },
+  {
+    "id": "ordinary-sale-is-not-entry",
+    "text": "Ramesh ko 2 kg atta 100 udhaar",
+    "expect": null
+  }
+]

@@ -33,6 +33,8 @@ import { autoCloseSaved, collectionsCardHtml, prepareCollectionItem, shareCollec
 import { aiInterpreterFromEnv } from "../intent/ai";
 import { ollamaTransport } from "../intent/ollama";
 import { replyCardHtml, spokenReply } from "./replyCard";
+import { clarifyText, entryCardHtml, isNo, parseEntry, proposalCard, type EntryProposal } from "./voiceEntry";
+import { isApproval } from "../engine/approval";
 
 // The local model for the bar. Built only from a VITE_ variable: no hosted key ever reaches the browser bundle.
 // Off unless VITE_LEKHNI_INTERPRETER=ollama is set at build or dev time.
@@ -118,7 +120,8 @@ interface Ui {
   onbStep: 1 | 2 | 3;
   onbPreset: BusinessType; // K27: the preset picked on onboarding step 1; saved with the shop on first save
   wisprAutoSend: boolean;
-  barOpen: boolean; // the agent bar's reply overlay (agentBar.ts)
+  barOpen: boolean; // the agent sheet, opened from the floating Lekhni circle (agentBar.ts)
+  entry: EntryProposal | null; // K30: a voice entry waiting for haan or nahi
   typeOpen: boolean; // K26: the [⌨] text box on the Voice Stage (Home); the bar stays hidden until it is opened
   continuous: boolean; // K26 Setup: keep the mic open after a reply (K24 session setting)
   advisor: Advice | null;
@@ -268,6 +271,7 @@ const ui: Ui = {
   advisorKey: "",
   payableFormOpen: false,
   activeDraft: null,
+  entry: null,
 };
 
 // K24: the voice session machine. The page reports what happened; the machine decides the phase the orb shows.
@@ -591,12 +595,94 @@ function loadFullDemo(businessType: BusinessType = saved.businessType ?? "trader
   speakReply(greeting);
 }
 
+/** K21 §3 / K30: records a promised payment. Used by the typed form and by a confirmed voice entry. */
+function recordPromise(remId: string, custId: string, promisedOn: string): void {
+  const now = nowCtx().now;
+  let remState = saved.reminders ?? { events: [] };
+  remState = recordReminderEvent(remState, { type: "queue", reminderId: remId, customerId: custId, level: 1 }, now);
+  remState = recordReminderEvent(remState, { type: "approve", reminderId: remId }, now);
+  remState = recordReminderEvent(remState, { type: "share", reminderId: remId }, now);
+  remState = recordReminderEvent(remState, { type: "promise", reminderId: remId, promisedOn, reason: "Promised via UI" }, now);
+  saved = { ...saved, reminders: remState };
+  ui.activeDraft = null;
+  persist();
+}
+
+/** K30: writes a confirmed voice entry through the same writers as the typed forms. Cash and payables are owner-only. */
+function commitEntry(p: EntryProposal): void {
+  if (!saved.session) return;
+  let done: string;
+  if (p.kind === "cash.set") {
+    saved = { ...saved, cashOnHand: { paise: p.paise, asOf: dayKeyOf(nowCtx()) } };
+    persist();
+    done = "Cash on hand update ho gaya.";
+  } else if (p.kind === "payable.add") {
+    saved = {
+      ...saved,
+      commitments: addCommitment(localActor(), saved.commitments ?? { events: [] },
+        { label: p.label, amountPaise: p.amountPaise, dueDate: p.dueDate }, newId(), nowCtx().now, true),
+    };
+    persist();
+    done = "Payable radar mein add ho gaya.";
+  } else {
+    // A promise needs the open reminder for that client (the draft on Home). Without it, nothing is written.
+    const remId = ui.activeDraft?.customerId === p.customerId ? ui.activeDraft.reminderId : null;
+    if (remId) {
+      recordPromise(remId, p.customerId, p.promisedOn);
+      done = `Vaada ${p.promisedOn} ke liye darj ho gaya. Radar update hua.`;
+    } else {
+      done = `Pehle ${p.customerName} ko yaad dilao, phir vaada boliye.`;
+    }
+  }
+  ui.lines.push({ who: "app", text: done, time: shortTime() });
+  ui.barOpen = true;
+  render();
+  speakReply(done);
+}
+
 function runText(text: string): void {
   const s = saved.session;
   const clean = text.trim();
   if (!s) { ui.view = { name: "setup" }; say(L("setup_needed"), "error"); render(); return; }
   if (clean === "") return;
   wispr.cancel();
+
+  // K30: a waiting voice entry takes haan or nahi. Any other sentence drops it and is read fresh.
+  if (ui.entry) {
+    const waiting = ui.entry;
+    ui.entry = null;
+    if (isApproval(clean)) { commitEntry(waiting); return; }
+    if (isNo(clean)) {
+      const reply = "Theek hai, kuch nahi likha.";
+      ui.lines.push({ who: "you", text: clean, time: shortTime() }, { who: "app", text: reply, time: shortTime() });
+      ui.draft = "";
+      writeDraft("");
+      render();
+      speakReply(reply);
+      return;
+    }
+  }
+  const entry = parseEntry(clean, { customers: s.customers, now: nowCtx().now });
+  if (entry) {
+    ui.lines.push({ who: "you", text: clean, time: shortTime() });
+    ui.draft = "";
+    writeDraft("");
+    ui.notices.clear();
+    let reply: string;
+    if (entry.kind === "clarify") reply = clarifyText(entry.reason);
+    else if (entry.proposal.kind === "promise.record" && ui.activeDraft?.customerId !== entry.proposal.customerId) {
+      reply = `Pehle ${entry.proposal.customerName} ko yaad dilao, phir vaada boliye.`;
+    } else {
+      ui.entry = entry.proposal;
+      const card = proposalCard(entry.proposal);
+      reply = [card.head, ...card.points].join("\n");
+    }
+    ui.lines.push({ who: "app", text: reply, time: shortTime() });
+    ui.barOpen = true;
+    render();
+    speakReply(reply);
+    return;
+  }
 
   // K29 §1: "Remind <client>" opens the K21 draft on Home only. Nothing is sent; the owner taps Open WhatsApp.
   const remindId = matchRemindPhrase(clean, s.customers);
@@ -1155,7 +1241,7 @@ function agentCardHtml(s: Session): string {
   const lastApp = [...ui.lines].reverse().find((l) => l.who === "app") ?? null;
   const lastYou = [...ui.lines].reverse().find((l) => l.who === "you") ?? null;
   const you = lastYou ? `<p class="agent-you"><span class="you-tag">${esc(L("you_said"))}</span> ${esc(lastYou.text)}</p>` : "";
-  const reply = lastApp ? replyCardHtml(lastApp.text) : `<p class="agent-empty">${esc(L("bar_ready"))}</p>`;
+  const reply = ui.entry ? entryCardHtml(ui.entry) : lastApp ? replyCardHtml(lastApp.text) : `<p class="agent-empty">${esc(L("bar_ready"))}</p>`;
   return `${you}${reply}${s.pending ? pendingCard(s) : ""}`;
 }
 
@@ -2175,6 +2261,8 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "mic": void listen(); break;
+    case "entry-yes": { const p = ui.entry; ui.entry = null; if (p) commitEntry(p); break; }
+    case "entry-no": ui.entry = null; render(); break;
     case "yes": runText("haan"); break;
     case "no": runText("nahi"); break;
     case "quick": runText(el.dataset.text ?? ""); break;
@@ -2639,15 +2727,7 @@ document.addEventListener("submit", (e) => {
     const remId = form.dataset.rem ?? "";
     const custId = form.dataset.id ?? "";
     if (!promisedOn || !remId) return;
-    const now = nowCtx().now;
-    let remState = saved.reminders ?? { events: [] };
-    remState = recordReminderEvent(remState, { type: "queue", reminderId: remId, customerId: custId, level: 1 }, now);
-    remState = recordReminderEvent(remState, { type: "approve", reminderId: remId }, now);
-    remState = recordReminderEvent(remState, { type: "share", reminderId: remId }, now);
-    remState = recordReminderEvent(remState, { type: "promise", reminderId: remId, promisedOn, reason: "Promised via UI" }, now);
-    saved = { ...saved, reminders: remState };
-    ui.activeDraft = null;
-    persist();
+    recordPromise(remId, custId, promisedOn);
     say(`Promise recorded for ${promisedOn} — Cash Radar updated.`);
     render();
   }

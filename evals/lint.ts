@@ -168,7 +168,22 @@ export const SCENARIO_SCHEMAS: Record<string, (doc: unknown) => string[]> = {
   "ask/ask.json": lintAsk,
   "advisor/advisor.json": lintAdvisor,
   "voicenav/voicenav.json": lintVoicenav,
+  "cashentry/cashentry.json": lintCashEntry,
 };
+
+// K30 §6: voice entry scenarios. Each row has an id, the phrase, and the expected proposal, clarify or null (not an entry).
+function lintCashEntry(doc: unknown): string[] {
+  if (!Array.isArray(doc)) return ["cashentry.json must be a list"];
+  return doc.flatMap((s, i) => {
+    if (!isObj(s)) return [`cashentry[${i}] is not an object`];
+    const where = `cashentry[${i}] ${String(s.id)}`;
+    const errs: string[] = [];
+    if (typeof s.id !== "string" || s.id === "") errs.push(`${where}: id is required`);
+    if (typeof s.text !== "string" || s.text.trim() === "") errs.push(`${where}: text is required`);
+    if (!("expect" in s)) errs.push(`${where}: expect is required (an object, or null for not-an-entry)`);
+    return errs;
+  });
+}
 
 /** Lints one scenario file, given its path relative to evals/scenarios (e.g. "parse/parse.json"). */
 export function lintScenarioFile(relPath: string, doc: unknown): string[] {
