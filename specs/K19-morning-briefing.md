@@ -69,3 +69,8 @@ Briefing {
 - Overdue test: boundary at exactly `overdueAfterDays` (overdue) and one day less (not).
 - Replies test: all keys in all three languages; no forbidden word; max 6 lines.
 - Rephrase guard test: a model reply with a changed number is rejected and the deterministic text is used.
+
+## 8. Implementation status
+- Built: the pure `buildBriefing` and `renderBriefing`, the `guardRephrase` guard, the briefing config (`src/briefing/`), and the reply keys in `src/engine/replies.ts`. Every §7 Check has a test.
+- Not built in this step: §6 app delivery (first-open-of-day display, `lastBriefingDate` on the shop, "Aaj ka hisaab" screen, "sunao" speech) and the model rephrase call itself. `guardRephrase` is ready for it.
+- Briefing thresholds in `src/briefing/config.ts` are unreviewed defaults (`verifiedOn: null`), not legal figures.
