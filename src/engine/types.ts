@@ -55,7 +55,8 @@ export type PendingBody =
   | { kind: "new_customer"; name: string; cont: Cont; onNo: "cancel" | "cash" }
   | { kind: "new_item"; draft: Draft }
   | { kind: "ask_unit"; draft: Draft; usual: string }
-  | { kind: "ask_amount"; draft: Draft };
+  | { kind: "ask_amount"; draft: Draft }
+  | { kind: "ask_item"; customer: string | null; credit: boolean | null; amountPaise: number | null; low: boolean };
 
 /** A question or read-back waiting for an answer. Expires 10 minutes after the last reply (S5). */
 export type Pending = PendingBody & { prompt: string; asOfMs: number };

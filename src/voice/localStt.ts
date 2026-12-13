@@ -117,6 +117,24 @@ interface TransformersLike {
   pipeline(task: string, model: string, opts: Record<string, unknown>): Promise<AsrFn>;
 }
 
+/** True when PCM audio contains non-silence energy above `minRms`. */
+export function hasSpeechEnergy(pcm: Float32Array, minRms = 0.005): boolean {
+  if (pcm.length === 0) return false;
+  let sumSq = 0;
+  for (let i = 0; i < pcm.length; i++) sumSq += pcm[i] * pcm[i];
+  return Math.sqrt(sumSq / pcm.length) >= minRms;
+}
+
+/** True when Whisper output looks like a silence hallucination (e.g. "hohohoho...", "thank you"). */
+export function isWhisperHallucination(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return true;
+  if (/(.)\1{8,}/i.test(clean)) return true;
+  if (/([a-z\u0900-\u097f]{1,4})(?:\s*\1){5,}/i.test(clean)) return true;
+  if (/^(?:thank you\.?|thanks for watching\.?|you\.?|bye\.?|subtitles by.*|\.+|…+)$/i.test(clean)) return true;
+  return false;
+}
+
 /** Holds one loaded model. Loading happens once, on first use. A failed load can be retried on the next press. */
 export class LocalStt {
   private asr: AsrFn | null = null;
@@ -148,10 +166,11 @@ export class LocalStt {
 
   async transcribe(pcm: Float32Array, lang: Lang): Promise<string> {
     if (!this.asr) throw new SpeechError("unsupported", "local speech model is not loaded");
-    if (pcm.length === 0) return "";
+    if (!hasSpeechEnergy(pcm)) return "";
     // The model writes romanized Hinglish for Hindi input. English input stays English.
     const out = await this.asr(pcm, { language: lang === "en" ? "english" : "hindi", task: "transcribe" });
-    return (out.text ?? "").trim();
+    const text = (out.text ?? "").trim();
+    return isWhisperHallucination(text) ? "" : text;
   }
 }
 

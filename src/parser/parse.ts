@@ -230,11 +230,21 @@ export function parse(text: string): Command {
       item = words[i];
     }
   }
-  if (item === null) return clarify("Kaun sa saman hai?", "missing_item");
-
   const credit = has(CREDIT) ? true : has(CASH) ? false : customer !== null ? null : false;
-  const part: ItemPart = { name: item, qty, unit: unit?.canonical ?? null };
   const confidence = amountRuns.length === 1 ? confidenceOf(low, amountRuns[0]) : "high";
+  if (item === null) {
+    if (customer !== null || amount !== null || has(CREDIT) || has(CASH)) {
+      return {
+        intent: "clarify",
+        question: "Kaun sa saman hai?",
+        reason: "missing_item",
+        partial: { customer, credit, amountPaise: amount, confidence },
+      };
+    }
+    return clarify("Kaun sa saman hai?", "missing_item");
+  }
+
+  const part: ItemPart = { name: item, qty, unit: unit?.canonical ?? null };
   return { intent: "sale", customer, items: [part], amountPaise: amount, credit, confidence };
 }
 

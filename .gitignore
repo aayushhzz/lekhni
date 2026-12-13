@@ -26,3 +26,6 @@ pilot/local/
 .claude/
 .cloudflare/
 *.log
+
+# Local judging & prize context
+docs/JUDGING.md

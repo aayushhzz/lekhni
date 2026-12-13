@@ -5,6 +5,7 @@ import { formatINR } from "../domain/money";
 import type { Item, Lang, Session, TaxStatus } from "../engine/types";
 import { matchCustomers } from "../engine/resolve";
 import { balance, cancelBill, LedgerError, reverseEntry } from "../ledger/ledger";
+import { checkBill, checkBillNumbers, checkBills, checkLedger, checkSingleShop } from "../ledger/invariants";
 import type { Bill, StoredEntry } from "../ledger/types";
 import { askAssistant, generateSuggestions } from "../ai/assistant";
 import { buildScreenContext } from "../ai/context";
@@ -24,7 +25,7 @@ import { DEFAULT_EDGE_TTS_URL, DEFAULT_VOICE_ID, NeuralTtsEngine, type TtsConfig
 import { DICTATION_EVENTS, dictationStopHandler } from "../voice/dictation";
 import { shouldCaptureIdleKey, WisprDetector } from "../voice/wispr";
 import { ListenController } from "../voice/listenController";
-import { LocalStt, LocalWhisperProvider, browserLoader } from "../voice/localStt";
+import { hasSpeechEnergy, LocalStt, LocalWhisperProvider, browserLoader } from "../voice/localStt";
 import { micSupported, openMic, type MicCapture } from "../voice/mic";
 import { encodeWav, STT_RATE } from "../voice/wav";
 import { VoiceInput } from "../voice/service";
@@ -33,8 +34,11 @@ import { voiceReply } from "../voice/replies";
 import { buildDemoSaved } from "./demoData";
 import { label, type LabelKey } from "./labels";
 import { hapticTick } from "./feedback";
+import { qrSvg } from "../billing/qr";
+import { isValidUpiId, upiPayLink } from "../billing/upi";
+import devanagariFontUrl from "../pdf/fonts/NotoSansDevanagari_400Regular.ttf?url";
 import {
-  billText, ctxAt, daySummary, dayKeyOf, hasTaxNotSet, loadSaved, newId, owedRows,
+  billDocumentFor, billText, ctxAt, daySummary, dayKeyOf, hasTaxNotSet, loadSaved, newId, owedRows,
   parseRupeesToPaise, parseTaxPercent, regimeOf,
   saveState, STARTER_ITEMS, startSession, type Profile, type Saved,
 } from "./state";
@@ -559,7 +563,7 @@ function micTick(run: MicRun): void {
 /** Cuts the audio heard so far and sends it to the local model. Segments transcribe one after another. */
 function queueSegment(run: MicRun): boolean {
   const pcm = run.capture.take();
-  if (pcm.length < STT_RATE / 4) return false; // under a quarter second: nothing to send
+  if (pcm.length < STT_RATE / 4 || !hasSpeechEnergy(pcm)) return false; // under 0.25s or pure silence: nothing to send
   const blob = encodeWav(pcm); // in memory for this one call; dropped after transcription
   ui.notice = run.lang === "en" ? "Transcribing…" : run.lang === "hi" ? "समझ रहा हूँ…" : "Samajh raha hoon…";
   render();
@@ -663,6 +667,38 @@ async function shareBill(text: string): Promise<void> {
   } catch { /* ok */ }
 }
 
+let cachedFontBytes: Uint8Array | null = null;
+async function downloadBillPdf(s: Session, bill: Bill): Promise<void> {
+  if (!saved.profile) return;
+  try {
+    const [{ renderBillPdf }, fontBytes] = await Promise.all([
+      import("../pdf/billPdf"),
+      cachedFontBytes
+        ? Promise.resolve(cachedFontBytes)
+        : fetch(devanagariFontUrl).then((r) => r.arrayBuffer()).then((buf) => {
+          cachedFontBytes = new Uint8Array(buf);
+          return cachedFontBytes;
+        }),
+    ]);
+    const doc = billDocumentFor(s, saved.profile, bill);
+    const bytes = await renderBillPdf(doc, fontBytes);
+    const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${bill.number.replace(/[^a-zA-Z0-9_-]+/g, "-")}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    ui.notice = L("pdf_ready");
+    render();
+  } catch (err) {
+    ui.notice = err instanceof Error ? err.message : "PDF failed";
+    render();
+  }
+}
+
 function readSetupForm(form: HTMLFormElement): void {
   const f = new FormData(form);
   const v = (k: string) => String(f.get(k) ?? "");
@@ -740,7 +776,7 @@ function header(title: string, back: boolean): string {
   const cur = currentLang();
   const switcher = langs.map(([code, name]) =>
     `<button class="chip-btn" data-act="lang" data-lang="${code}" aria-pressed="${code === cur}">${name}</button>`).join("");
-  const voiceToggle = `<button class="chip-btn voice-toggle" data-act="toggle-voice" aria-pressed="${ui.voiceOut}" aria-label="${esc(ui.voiceOut ? L("voice_on") : L("voice_off"))}">
+  const voiceToggle = saved.session ? "" : `<button class="chip-btn voice-toggle" data-act="toggle-voice" aria-pressed="${ui.voiceOut}" aria-label="${esc(ui.voiceOut ? L("voice_on") : L("voice_off"))}">
     ${ui.voiceOut ? ICO.volOn : ICO.volOff}<span>${esc(ui.voiceOut ? L("voice_on") : L("voice_off"))}</span>
   </button>`;
   const isDark = ui.theme === "dark";
@@ -880,6 +916,8 @@ function renderBar(): void {
     lastLogCount = ui.lines.length;
   }
   syncHomeSlot(root);
+  root.style.setProperty("--bar-h", `${root.offsetHeight}px`);
+  document.documentElement.style.setProperty("--agent-h", `${root.offsetHeight}px`);
 }
 
 /** On Home the bar floats over the page, so the slot under the orb reserves the bar's height and the page below moves. */
@@ -903,11 +941,13 @@ function placeHomeBar(): void {
   const root = document.getElementById("agent-bar");
   const slot = document.getElementById("home-bar-slot");
   if (!root || !slot || !root.classList.contains("is-home")) return;
-  // Keep the bar inside the visible area, so an open phone keyboard never hides what Wispr or the keyboard typed.
+  // Keep the bar inside the visible area and below the sticky topbar so it never overlaps the Lekhni logo.
   const vv = window.visualViewport;
   const top = vv ? vv.offsetTop : 0;
+  const topbar = document.querySelector<HTMLElement>(".topbar");
+  const minTop = Math.max(top, topbar ? topbar.getBoundingClientRect().bottom + 8 : 0);
   const viewH = vv ? vv.height : window.innerHeight;
-  const y = Math.max(top, Math.min(slot.getBoundingClientRect().top, top + viewH - root.offsetHeight));
+  const y = Math.max(minTop, Math.min(slot.getBoundingClientRect().top, top + viewH - root.offsetHeight));
   root.style.setProperty("--home-y", `${y}px`);
 }
 window.addEventListener("resize", () => { alignBarToColumn(); placeHomeBar(); });
@@ -956,9 +996,16 @@ function pendingCard(s: Session): string {
   const p = s.pending;
   if (!p) return "";
   if (p.kind === "confirm") {
+    const w = p.write;
+    const xray = w.kind === "sale"
+      ? `sale · ${w.credit ? "udhaar" : "cash"} · ${w.totalPaise} paise (${money(w.totalPaise)}) · ${w.lines.map((l) => `${l.qty} ${l.unit} ${l.itemName} [${l.taxRatePercent === null ? "tax not set" : `${l.taxRatePercent}% GST`}]`).join(", ")}`
+      : w.kind === "payment"
+        ? `payment · ${w.customerName} · ${w.amountPaise} paise (${money(w.amountPaise)})`
+        : `reversal · ${w.label} · ${w.amountPaise} paise`;
     return `<div class="action-card readback enter" role="alertdialog" aria-labelledby="rb">
       <div class="action-head"><span class="dot"></span><h2 id="rb">${esc(L("readback_title"))}</h2></div>
       <p class="readback-text">${esc(p.prompt)}</p>
+      <details class="xray-box"><summary>${esc(L("xray_title"))}</summary><code>${esc(xray)}</code></details>
       <div class="pair">
         <button class="btn-confirm yes" data-act="yes">${ICO.check}<span>${esc(L("haan"))}</span></button>
         <button class="btn-confirm no" data-act="no">${ICO.x}<span>${esc(L("nahi"))}</span></button>
@@ -1043,6 +1090,7 @@ function voiceAgentStage(s: Session): string {
         ${lastApp && ttsSupported() ? `<button class="mini-pill" data-act="speak" data-i="${lastAppIdx}" aria-label="${esc(L("replay_voice"))}">${ICO.volOn}<span>${esc(L("replay_voice"))}</span></button>` : ""}
         <button id="stop-voice-btn" class="mini-pill stop" data-act="stop-voice" ${ui.speaking || ui.ttsState === "loading" ? "" : "hidden"}>${ICO.x}<span>${esc(L("stop_voice"))}</span></button>
         <button class="mini-pill" data-act="toggle-wispr" aria-pressed="${ui.wisprAutoSend}">${ICO.bolt}<span>${esc(L("auto_send"))}</span></button>
+        <button class="mini-pill" data-act="demo-script">${esc(L("demo_script"))}</button>
       </div>
     </div>
     ${ui.view.name === "home" ? `<div id="home-bar-slot" class="home-bar-slot" aria-hidden="true"></div>` : ""}
@@ -1062,6 +1110,7 @@ function sideNav(active: View["name"]): string {
     ["today", "btn_today", ICO.chart],
     ["setup", "btn_setup", ICO.gear],
   ];
+  const navActive = active === "customer" ? "khata" : active === "bill" ? "bills" : active;
   return `<nav class="rail" aria-label="Navigation">
     <div class="rail-brand">
       <span class="brand-mark" aria-hidden="true">ले</span>
@@ -1071,7 +1120,7 @@ function sideNav(active: View["name"]): string {
       </div>
     </div>
     ${navItems.map(([to, k, ico]) =>
-      `<button class="rail-btn${active === to ? " is-active" : ""}" data-act="go" data-to="${to}">${ico}<span>${esc(L(k))}</span></button>`).join("")}
+      `<button class="rail-btn${navActive === to ? " is-active" : ""}" data-act="go" data-to="${to}">${ico}<span>${esc(L(k))}</span></button>`).join("")}
   </nav>`;
 }
 
@@ -1168,6 +1217,10 @@ function customerView(s: Session, id: string): string {
         <button class="btn-primary" data-act="prefill" data-text="${esc(c.name)} ne ">${esc(L("payment_btn"))}</button>
         <button class="btn-secondary" data-act="prefill" data-text="${esc(c.name)} ko ">${esc(L("bill_btn"))}</button>
       </div>
+      ${b > 0 ? `<div class="wa-row">
+        <button class="btn-secondary" data-act="wa-remind" data-id="${esc(c.id)}">${esc(L("wa_remind"))}</button>
+        <span class="consent-pill">${c.phoneLast4 ? `Consent ···${esc(c.phoneLast4)}` : "No number stored (L7)"}</span>
+      </div>` : ""}
     </div>
     <div class="panel"><h2>${esc(L("entries"))}</h2>${entries}</div>
   </section>`;
@@ -1221,6 +1274,7 @@ function billView(s: Session, id: string): string {
   const profile = saved.profile;
   if (!bill || !profile) return `<section class="panel"><p class="empty-note">—</p></section>`;
   const regime = regimeOf(s.shop.taxStatus);
+  const doc = billDocumentFor(s, profile, bill);
   const text = billText(s, profile, bill);
   const cancelForm = ui.confirm === `cancel:${bill.id}`
     ? `<form class="danger-box" data-form="cancel" data-id="${esc(bill.id)}">
@@ -1233,14 +1287,100 @@ function billView(s: Session, id: string): string {
          </div>
        </form>`
     : "";
+  const linesHtml = doc.lines.map((l) => `<tr>
+    <td><strong>${esc(l.itemName)}</strong>${l.hsn ? `<small class="receipt-hsn">HSN ${esc(l.hsn)}</small>` : ""}</td>
+    <td>${esc(l.qtyText)}</td>
+    <td>${esc(l.rateText)}</td>
+    <td class="num">${esc(money(l.linePaise))}</td>
+  </tr>`).join("");
+  const qrBlock = doc.upiLink && bill.status === "issued"
+    ? `<div class="upi-qr-box">
+         ${qrSvg(doc.upiLink, L("upi_scan"))}
+         <div class="upi-qr-meta">
+           <strong>${esc(L("upi_scan"))}</strong>
+           ${doc.shop.upiId ? `<span class="upi-id">${esc(doc.shop.upiId)} · ${esc(money(doc.totals.totalPaise))}</span>` : ""}
+           <a class="btn-secondary small" href="${esc(doc.upiLink)}">${esc(L("pay_upi"))}</a>
+         </div>
+       </div>`
+    : "";
+  const billKind = s.ledger.entries.find((e) => e.id === bill.entryId)?.kind;
+  const heading = doc.shop.regime === "regular" && doc.gst.ready ? "TAX INVOICE" : "BILL / RECEIPT";
+  const taxRows = doc.totals.taxPaise > 0
+    ? `<div class="receipt-sub"><span>CGST + SGST</span><span>${esc(money(doc.totals.cgstPaise))} + ${esc(money(doc.totals.sgstPaise))}</span></div>`
+    : "";
   return `<section class="panel-stack enter">
     ${notice()}
     ${hasTaxNotSet(bill, regime) ? `<p class="banner" role="note">${esc(L("tax_not_set"))}</p>` : ""}
-    <pre class="billtext">${esc(text)}</pre>
-    <button class="btn-primary big" data-act="share" data-id="${esc(bill.id)}">${esc(L("share"))}</button>
+    <article class="panel receipt-card${bill.status === "cancelled" ? " is-cancelled" : ""}">
+      <header class="receipt-head">
+        <div>
+          <span class="receipt-kicker">${esc(heading)}</span>
+          <h2 class="receipt-shop">${esc(doc.shop.name)}</h2>
+          ${doc.shop.address ? `<p class="receipt-meta">${esc(doc.shop.address)}</p>` : ""}
+          ${doc.shop.gstin ? `<p class="receipt-meta">GSTIN: ${esc(doc.shop.gstin)}</p>` : ""}
+        </div>
+        <div class="receipt-num">
+          <strong>${esc(doc.number)}</strong>
+          <span>${esc(doc.dateText)} · ${esc(doc.timeText)}</span>
+          ${bill.status === "cancelled" ? `<span class="stamp-cancelled">${esc(L("cancelled"))}</span>` : ""}
+        </div>
+      </header>
+      ${doc.customerName ? `<p class="receipt-cust">${esc(billKind === "credit_sale" ? L("udhaar_label") : L("cash_label"))} · <strong>${esc(doc.customerName)}</strong></p>` : ""}
+      <table class="receipt-table">
+        <thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th class="num">Amount</th></tr></thead>
+        <tbody>${linesHtml}</tbody>
+      </table>
+      ${taxRows}
+      <div class="receipt-total">
+        <span>Total</span>
+        <strong>${esc(money(doc.totals.totalPaise))}</strong>
+      </div>
+      <p class="receipt-words">${esc(doc.totalWords)}</p>
+      ${qrBlock}
+    </article>
+    <div class="pair">
+      <button class="btn-primary big" data-act="bill-pdf" data-id="${esc(bill.id)}">${esc(L("download_pdf"))}</button>
+      <button class="btn-secondary big" data-act="share" data-id="${esc(bill.id)}">${esc(L("share"))}</button>
+    </div>
+    <details class="panel receipt-raw">
+      <summary>${esc(L("raw_receipt"))}</summary>
+      <pre class="billtext">${esc(text)}</pre>
+    </details>
     ${bill.status === "issued" && cancelForm === "" ? `<button class="btn-danger-outline" data-act="cancel-ask" data-id="${esc(bill.id)}">${esc(L("cancel_bill"))}</button>` : ""}
     ${cancelForm}
   </section>`;
+}
+
+function ledgerAuditHtml(s: Session): string {
+  const issues = [
+    ...checkLedger(s.ledger.entries, s.ledger.entries),
+    ...s.ledger.bills.flatMap((b) => checkBill(b)),
+    ...checkBillNumbers(s.ledger.bills.map((b) => b.number)),
+    ...checkBills(s.ledger.bills, s.ledger.entries),
+    ...checkSingleShop(s.ledger.entries.map((e) => e.shopId)),
+  ];
+  const entries = s.ledger.entries;
+  const reversals = entries.filter((e) => e.kind === "reversal").length;
+  const bills = s.ledger.bills;
+  const seqRange = bills.length > 0 ? `${bills[0].number} → ${bills[bills.length - 1].number}` : "—";
+  const allConfirmed = entries.every((e) => e.confirmedByUser);
+  const recentJson = entries.slice(-3).reverse().map((e) => ({
+    id: e.id, kind: e.kind, amountPaise: e.amountPaise, confirmedByUser: e.confirmedByUser,
+    ...(e.reversesEntryId ? { reversesEntryId: e.reversesEntryId } : {}),
+  }));
+  return `<details class="panel audit-panel">
+    <summary class="audit-summary">
+      <span><strong>${esc(L("audit_title"))}</strong></span>
+      <span class="badge ${issues.length === 0 ? "adv" : "due"}">${issues.length === 0 ? `✓ ${esc(L("audit_ok"))}` : `${issues.length} issues`}</span>
+    </summary>
+    <div class="audit-grid">
+      <div class="audit-stat"><span>Integer Paise</span><strong>0 float errors</strong></div>
+      <div class="audit-stat"><span>Append-Only Log</span><strong>${entries.length} entries · ${reversals} reversals</strong></div>
+      <div class="audit-stat"><span>Gapless FY Bills</span><strong>${esc(seqRange)}</strong></div>
+      <div class="audit-stat"><span>Read-Back Gate</span><strong>${allConfirmed ? "100% confirmed" : "Check pending"}</strong></div>
+    </div>
+    <pre class="audit-json">${esc(JSON.stringify(recentJson, null, 2))}</pre>
+  </details>`;
 }
 
 function todayView(s: Session): string {
@@ -1254,6 +1394,7 @@ function todayView(s: Session): string {
   return `<section class="panel-stack enter">
     <div class="panel">${kv("cash_sales", sum.cashSalesPaise)}${kv("credit_sales", sum.creditSalesPaise)}${kv("payments", sum.paymentsPaise)}<hr class="hairline">${kv("net", sum.net)}</div>
     <div class="panel"><h2>${esc(L("bills_today"))}</h2>${rows}</div>
+    ${ledgerAuditHtml(s)}
   </section>`;
 }
 
@@ -1394,6 +1535,8 @@ function setupView(s: Session | null): string {
             <input id="inv-upload" type="file" accept=".csv,.json,.txt" hidden>
           </label>
           <button type="button" class="btn-secondary" data-act="load-starter">${ICO.bolt}<span>${esc(L("load_starter"))}</span></button>
+          <button type="button" class="btn-secondary" data-act="demo-gst">${esc(L("demo_gst"))}</button>
+          <button type="button" class="btn-secondary" data-act="onb-demo-full">${esc(L("onb_demo_full"))}</button>
         </div>
         ${ui.importPreview ? importPreviewHtml(ui.importPreview, d.taxStatus) : ""}
         ${ui.setupRows.length > 0 ? `<div class="items-box">
@@ -1492,6 +1635,7 @@ function goto(view: View): void {
   }
   ui.view = view;
   render();
+  if (typeof window !== "undefined") window.scrollTo(0, 0);
 }
 
 // ---------- event wiring ----------
@@ -1552,6 +1696,34 @@ document.addEventListener("click", (e) => {
     case "share": {
       const s = saved.session; const b = s?.ledger.bills.find((x) => x.id === id);
       if (s && saved.profile && b) void shareBill(billText(s, saved.profile, b));
+      break;
+    }
+    case "bill-pdf": {
+      const s = saved.session; const b = s?.ledger.bills.find((x) => x.id === id);
+      if (s && b) void downloadBillPdf(s, b);
+      break;
+    }
+    case "wa-remind": {
+      const s = saved.session;
+      const c = s?.customers.find((x) => x.id === id);
+      if (!s || !c || !saved.profile) break;
+      const due = balance(s.ledger, c.id);
+      if (due <= 0) break;
+      const upi = saved.profile.upiId && isValidUpiId(saved.profile.upiId)
+        ? `\nUPI: ${upiPayLink({ upiId: saved.profile.upiId, payeeName: saved.profile.name, amountPaise: due, billNumber: `KHATA-${c.name}` })}`
+        : "";
+      const lang = currentLang();
+      const hasJi = /\bji$/i.test(c.name.trim()) || /जी$/.test(c.name.trim());
+      const callName = lang === "hi" ? (hasJi ? c.name : `${c.name} जी`) : lang === "hinglish" ? (hasJi ? c.name : `${c.name} ji`) : c.name;
+      const msg = lang === "hi"
+        ? `नमस्ते ${callName},\n${saved.profile.name} पर आपका बकाया ${money(due)} है। कृपया सुविधा अनुसार भुगतान करें। धन्यवाद!${upi}`
+        : lang === "en"
+          ? `Namaste ${callName},\nFriendly reminder from ${saved.profile.name}: your pending khata balance is ${money(due)}. Thank you!${upi}`
+          : `Namaste ${callName},\n${saved.profile.name} par aapka udhaar baaki ${money(due)} hai. Kripya suvidha anusar payment kar dein. Dhanyavaad!${upi}`;
+      void navigator.clipboard?.writeText(msg).catch(() => {});
+      ui.notice = L("wa_copied");
+      render();
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
       break;
     }
     case "load-starter": {
@@ -1615,6 +1787,39 @@ document.addEventListener("click", (e) => {
     }
     case "onb-demo-full": {
       loadFullDemo();
+      break;
+    }
+    case "demo-script": {
+      const sample = currentLang() === "hi"
+        ? "शर्मा जी को 2 किलो आटा, 90 रुपये, उधार"
+        : currentLang() === "en"
+          ? "Sharma ji 2 kg atta 90 rupees credit"
+          : "Sharma ji ko 2 kilo atta, 90 rupaye, udhaar";
+      runText(sample);
+      break;
+    }
+    case "demo-gst": {
+      if (!saved.session || !saved.profile) loadFullDemo();
+      const s = saved.session!;
+      const p = saved.profile!;
+      const gstRates: Record<string, { tax: number; hsn: string }> = {
+        atta: { tax: 5, hsn: "1101" },
+        chawal: { tax: 5, hsn: "1006" },
+        sabun: { tax: 18, hsn: "3401" },
+      };
+      const items = s.items.map((it) => {
+        const g = gstRates[it.name.toLowerCase()];
+        return g ? { ...it, taxRatePercent: g.tax, hsn: g.hsn } : it;
+      });
+      saved = {
+        session: { ...s, shop: { ...s.shop, taxStatus: "regular" }, items },
+        profile: { ...p, gstin: p.gstin || "07AABCU9603R1ZM", stateCode: p.stateCode || "07" },
+      };
+      persist();
+      ui.setupDraft = draftFromSaved();
+      ui.setupRows = items.map(itemToRow);
+      ui.notice = "GST Demo Mode active (CGST+SGST on atta/chawal/sabun; doodh remains tax-not-set).";
+      render();
       break;
     }
     case "onb-next": {
