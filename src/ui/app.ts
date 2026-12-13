@@ -4,7 +4,7 @@
 import { formatINR } from "../domain/money";
 import { buildMessage } from "../share/messages";
 import { shareText } from "../share/textShare";
-import { addCustomerOutcome, daysSinceLastPayment, khataFilter, renameOutcome, runningBalances, savePhoneOutcome, statementLines, type KhataChip } from "./customerRules";
+import { addCustomerOutcome, daysSinceLastPayment, khataFilter, phoneOf, removePhoneFromRecords, renameOutcome, runningBalances, savePhoneOutcome, upsertRecord, statementLines, type KhataChip } from "./customerRules";
 import { NoticeQueue, INFO_FADE_MS, type NoticeType } from "./notices";
 import { pendingExpired } from "./pendingActions";
 import { billActionGroups } from "./billActions";
@@ -1382,7 +1382,7 @@ function customerView(s: Session, id: string): string {
 
 /** K17 §2.1 and §2.3: rename (keeps the id, adds the old name as an alias) and the phone with its consent tick. */
 function customerEditHtml(s: Session, c: Customer): string {
-  const phone = saved.phones?.[c.id];
+  const phone = phoneOf(saved.customerRecords ?? [], c.id);
   const renameBlock = ui.renameOpen
     ? `<form class="inline-form" data-form="rename" data-id="${esc(c.id)}">
         <label class="sr" for="cust-name">${esc(L("new_customer_name"))}</label>
@@ -1391,7 +1391,7 @@ function customerEditHtml(s: Session, c: Customer): string {
       </form>`
     : `<button class="btn-secondary" data-act="rename-open">${esc(L("rename_btn"))}</button>`;
   const phoneRow = phone
-    ? `<p class="phone-row"><span>${esc(L("phone_label"))} ···${esc(phone.phone.slice(-4))}</span>
+    ? `<p class="phone-row"><span>${esc(L("phone_label"))} ···${esc(phone.last4)}</span>
         <button class="link-btn" data-act="phone-remove" data-id="${esc(c.id)}">${esc(L("phone_remove"))}</button></p>`
     : `<p class="empty-note">${esc(L("phone_none"))}</p>`;
   const phoneForm = `<form class="inline-form" data-form="phone" data-id="${esc(c.id)}">
@@ -1415,7 +1415,11 @@ function renameCustomer(customerId: string, raw: string): void {
   if (out.kind === "empty") { say(L("need_name"), "error"); render(); return; }
   ui.renameOpen = false;
   if (out.kind === "same") { render(); return; }
-  saved = { ...saved, session: { ...s, customers: s.customers.map((x) => (x.id === c.id ? out.customer : x)) } };
+  saved = {
+    ...saved,
+    customerRecords: upsertRecord(saved.customerRecords ?? [], localActor().shopId, out.customer),
+    session: { ...s, customers: s.customers.map((x) => (x.id === c.id ? out.customer : x)) },
+  };
   persist();
   say(L("rename_done"));
   render();
@@ -1425,7 +1429,7 @@ function savePhoneFor(customerId: string, raw: string, consent: boolean): void {
   const s = saved.session;
   const c = s?.customers.find((x) => x.id === customerId);
   if (!s || !c) return;
-  const out = savePhoneOutcome(localActor(), c, raw, consent, nowCtx().now);
+  const out = savePhoneOutcome(localActor(), saved.customerRecords ?? [], c, raw, consent, nowCtx().now);
   if (out.kind === "blocked") {
     say(L(out.reason === "bad_phone" ? "phone_bad" : "phone_need_consent"), "error");
     render();
@@ -1433,7 +1437,7 @@ function savePhoneFor(customerId: string, raw: string, consent: boolean): void {
   }
   saved = {
     ...saved,
-    phones: { ...(saved.phones ?? {}), [c.id]: { phone: out.phone, consent: out.consent } },
+    customerRecords: out.records,
     session: { ...s, customers: s.customers.map((x) => (x.id === c.id ? { ...x, phoneLast4: out.phoneLast4 } : x)) },
   };
   persist();
@@ -1444,11 +1448,9 @@ function savePhoneFor(customerId: string, raw: string, consent: boolean): void {
 function removePhone(customerId: string): void {
   const s = saved.session;
   if (!s) return;
-  const phones = { ...(saved.phones ?? {}) };
-  delete phones[customerId];
   saved = {
     ...saved,
-    phones,
+    customerRecords: removePhoneFromRecords(saved.customerRecords ?? [], customerId),
     session: { ...s, customers: s.customers.map((x) => (x.id === customerId ? { ...x, phoneLast4: null } : x)) },
   };
   persist();

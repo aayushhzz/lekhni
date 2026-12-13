@@ -3,7 +3,7 @@ import { matchCustomers } from "../engine/resolve";
 import type { Customer } from "../engine/types";
 import type { StoredEntry } from "../ledger/types";
 import { formatINR } from "../domain/money";
-import { savePhone, type ConsentRecord } from "../consent/consent";
+import { savePhone } from "../consent/consent";
 import type { Actor } from "../auth/writes";
 import type { CustomerRecord } from "../shop/shop";
 import { AuthError } from "../auth/types";
@@ -92,22 +92,43 @@ export function renameOutcome(c: Customer, rawName: string): RenameOutcome {
 }
 
 export type PhoneOutcome =
-  | { kind: "saved"; phone: string; phoneLast4: string; consent: ConsentRecord }
+  | { kind: "saved"; records: CustomerRecord[]; phoneLast4: string }
   | { kind: "blocked"; reason: "consent_required" | "bad_phone" };
 
-/**
- * K17 §2.1: saves a phone through K16's savePhone, so the consent rule is enforced there, not only in the form.
- * `consentTicked` is the "customer ne bataya" tick; `nowIso` is the time the tick is recorded.
- */
-export function savePhoneOutcome(actor: Actor, c: Customer, rawPhone: string, consentTicked: boolean, nowIso: string): PhoneOutcome {
-  const record: CustomerRecord = {
-    id: c.id, shopId: actor.shopId, name: c.name, phone: null, consent: null, deletedAt: null,
+/** The K16 record behind a UI customer: updates name and aliases when it exists, creates it (source "typed") when not. */
+export function upsertRecord(records: CustomerRecord[], shopId: string, c: Customer): CustomerRecord[] {
+  if (records.some((r) => r.id === c.id)) {
+    return records.map((r) => (r.id === c.id ? { ...r, name: c.name, aliases: c.aliases ?? [] } : r));
+  }
+  return [...records, {
+    id: c.id, shopId, name: c.name, phone: null, consent: null, deletedAt: null,
     source: "typed", aliases: c.aliases ?? [], contactRef: null, whatsappOptIn: null,
-  };
+  }];
+}
+
+/** The K16 phone and its last 4 digits for one customer, or null. The UI reads the phone only through this. */
+export function phoneOf(records: CustomerRecord[], customerId: string): { phone: string; last4: string } | null {
+  const r = records.find((x) => x.id === customerId);
+  return r?.phone && r.consent ? { phone: r.phone, last4: r.phone.slice(-4) } : null;
+}
+
+/** K16 §8 "Contacts se hataein": clears phone, consent and opt-in together; name and ledger stay. */
+export function removePhoneFromRecords(records: CustomerRecord[], customerId: string): CustomerRecord[] {
+  return records.map((r) => (r.id === customerId ? { ...r, phone: null, consent: null, whatsappOptIn: null } : r));
+}
+
+/**
+ * K17 §2.1: saves a phone on the K16 record through K16's savePhone, so the consent rule is enforced there, not
+ * only in the form. `consentTicked` is the "customer ne bataya" tick; `nowIso` is the time the tick is recorded.
+ */
+export function savePhoneOutcome(
+  actor: Actor, records: CustomerRecord[], c: Customer, rawPhone: string, consentTicked: boolean, nowIso: string,
+): PhoneOutcome {
   try {
-    const [out] = savePhone(actor, [record], c.id, rawPhone, consentTicked ? { given: true, at: nowIso } : null);
-    if (!out.phone || !out.consent) return { kind: "blocked", reason: "bad_phone" };
-    return { kind: "saved", phone: out.phone, phoneLast4: out.phone.slice(-4), consent: out.consent };
+    const next = savePhone(actor, upsertRecord(records, actor.shopId, c), c.id, rawPhone, consentTicked ? { given: true, at: nowIso } : null);
+    const p = phoneOf(next, c.id);
+    if (!p) return { kind: "blocked", reason: "bad_phone" };
+    return { kind: "saved", records: next, phoneLast4: p.last4 };
   } catch (err) {
     if (err instanceof AuthError && (err.code === "consent_required" || err.code === "bad_phone")) {
       return { kind: "blocked", reason: err.code };
