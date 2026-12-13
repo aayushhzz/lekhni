@@ -26,7 +26,7 @@ describe("SMB Presets & Financial Intelligence", () => {
       expect(snap!.briefing.totalOutstandingPaise).toBeGreaterThan(0);
       expect(snap!.detection.alerts.some((a) => a.code === "cash_shortage")).toBe(true);
       expect(snap!.detection.alerts.some((a) => a.code === "overdue")).toBe(true);
-      expect(snap!.fallbackAdvisor.suggestions.length).toBeGreaterThan(0);
+      expect(snap!.fallbackAdvice.shown.length).toBeGreaterThan(0);
     },
   );
 

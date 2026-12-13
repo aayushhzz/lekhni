@@ -1,154 +1,80 @@
-// K23 §6. Strict verifier for model-generated Business Advisor suggestions.
-import {
-  ACTION_OPENS,
-  SUGGESTION_TYPES,
-  type AdvisorSuggestion,
-  type ContextPack,
-  type Fact,
-} from "./types";
+// K23 §6. The verifier runs on every model suggestion before display. Pure. A failing suggestion is dropped, and the
+// rule-based version with the same key replaces it when one exists. Returns the first rule broken, or null.
+import { formatINR } from "../domain/money";
+import type { ContextPack, Fact } from "./pack";
+import type { Suggestion } from "./rules";
 
-const FORBIDDEN_RE = /\b(submitted|filed|approved|guaranteed|loan|borrow|karz|police|court|legal action|dhamki)\b/i;
-const CAUSAL_RE = /\b(isliye|kyunki|because|caused by|due to)\b/i;
-const NUMBER_RE = /\d[\d,]*(?:\.\d+)?/g;
+export type VerifyRule = "V1" | "V2" | "V3" | "V4" | "V5";
 
-const ALLOWED_KEYS = new Set(["id", "type", "factIds", "reason", "action", "priority"]);
+// K05 §6 and K21 T1/T2 words, advice to borrow or lend (DECISIONS §5), and GST or government status claims (rule 9).
+const FORBIDDEN_RE = /\b(loans?|legal|court|police|penalty|interest|submitted|filed|approved|guaranteed|threat|borrow\w*|lend\w*|invest\w*|karz\w*|gst\b.*\b(registered|approved|compliant|filed|submitted|certified)|government)\b|ब्याज|जुर्माना|कोर्ट|पुलिस|कानूनी|धमकी|गारंटी|सरकार/i;
+const CAUSAL_RE = /\b(isliye|kyunki|kyonki|because|due to|wajah se|vajah se)\b|इसलिए|क्योंकि/i;
+const PREDICT_RE = /\b(hoga|hogi|honge|milega|milegi|aayega|aayegi|zaroor|pakka|will|may|might|could|expect\w*|forecast\w*)\b|होगा|मिलेगा|शायद/i;
+const HEDGE_RE = /\bho sakta hai\b|हो सकता है/i;
+const PLACEHOLDER_RE = /\{[^}]*\}|\[[^\]]*\]|<[^>]*>|\bNAME\b|\bCUSTOMER\b/;
+const DATE_RE = /\b\d{4}-\d{2}-\d{2}\b/g;
+const NUMBER_RE = /\d+(?:[.,]\d+)*/g;
 
-function allowedNumbersForFacts(facts: readonly Fact[]): Set<string> {
-  const nums = new Set<string>();
+/** Capitalised words the templates and the prompt use at the start of a sentence. Anything else capitalised must be a cited name. */
+const ALLOWED_CAP = new Set([
+  "Ek", "Cash", "Kul", "Aaj", "Kaun", "Yaad", "Pichhle", "Pehle", "Naya", "Item", "Tax", "Reminder", "Bill", "Udhaar",
+  "Draft", "Which", "How", "One", "You", "Record", "Set", "Add", "Aap", "No", "Entry",
+]);
+
+/** Every number a cited fact can show, in the form the reason would print it (commas removed). */
+function allowedNumbers(facts: Fact[]): Set<string> {
+  const out = new Set<string>();
   for (const f of facts) {
-    for (const [k, v] of Object.entries(f.values)) {
+    for (const [key, v] of Object.entries(f.values)) {
       if (typeof v !== "number") continue;
-      if (k.endsWith("Paise")) {
-        const abs = Math.abs(v);
-        const whole = Math.floor(abs / 100);
-        const frac = abs % 100;
-        nums.add(String(whole));
-        if (frac > 0) nums.add(`${whole}.${String(frac).padStart(2, "0")}`);
+      if (key.endsWith("Paise")) {
+        const whole = Math.floor(Math.abs(v) / 100);
+        const frac = String(Math.abs(v) % 100).padStart(2, "0");
+        out.add(String(whole));
+        out.add(`${whole}.${frac}`);
+        out.add(formatINR(v).replace(/[^\d.]/g, ""));
       } else {
-        nums.add(String(Math.abs(v)));
+        out.add(String(v));
       }
-    }
-    // Allow calendar day/year numbers from dueDate (e.g. 2026-12-20)
-    if (typeof f.values.dueDate === "string") {
-      for (const part of f.values.dueDate.split("-")) nums.add(String(Number(part)));
-    }
-  }
-  return nums;
-}
-
-function numbersInText(text: string): string[] {
-  const withoutPlaceholders = text.replace(/\{\{[^}]+\}\}/g, " ");
-  const matches = withoutPlaceholders.match(NUMBER_RE) ?? [];
-  return matches.map((m) => {
-    const clean = m.replace(/,/g, "");
-    return clean.includes(".") ? clean.replace(/\.00$/, "") : String(Number(clean));
-  });
-}
-
-function resolveLabels(reason: string, cited: readonly Fact[], pack: ContextPack): string {
-  let out = reason;
-  for (const f of cited) {
-    const label = pack.subjectLabels[f.subject];
-    if (label) {
-      out = out.replaceAll(`{{${f.subject}}}`, label).replaceAll(f.subject, label);
     }
   }
   return out;
 }
 
-export interface VerifyOutcome {
-  verified: AdvisorSuggestion[];
-  droppedCount: number;
-}
+/** Returns the first rule the suggestion breaks, or null when it passes. `facts` are the cited facts only. */
+export function verify(s: Suggestion, pack: ContextPack, names: ReadonlyMap<string, string>): VerifyRule | null {
+  const cited = pack.facts.filter((f) => s.factIds.includes(f.id));
+  const text = s.reason;
 
-export function verifyModelSuggestions(
-  rawList: unknown,
-  pack: ContextPack,
-): VerifyOutcome {
-  if (!Array.isArray(rawList)) return { verified: [], droppedCount: 1 };
+  // V3: forbidden, threat, borrow/lend and status words.
+  if (FORBIDDEN_RE.test(text)) return "V3";
 
-  const factById = new Map(pack.facts.map((f) => [f.id, f]));
-  const typeSet = new Set<string>(SUGGESTION_TYPES);
-  const openSet = new Set<string>(ACTION_OPENS);
+  // V4: a causal claim needs a fact with causalNote set by code. None is set, so any causal word fails.
+  if (CAUSAL_RE.test(text) && !cited.some((f) => f.causalNote)) return "V4";
 
-  const verified: AdvisorSuggestion[] = [];
-  let droppedCount = 0;
+  // V5: prediction words never pass. The hedge "ho sakta hai" passes only for a promise-dependent fact.
+  if (PREDICT_RE.test(text)) return "V5";
+  if (HEDGE_RE.test(text) && !cited.some((f) => f.dependsOnPromise)) return "V5";
 
-  for (const item of rawList) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      droppedCount += 1;
-      continue;
-    }
-    const rec = item as Record<string, unknown>;
-    // S3: no extra fields
-    if (Object.keys(rec).some((k) => !ALLOWED_KEYS.has(k))) {
-      droppedCount += 1;
-      continue;
-    }
-
-    const type = rec.type;
-    const factIds = rec.factIds;
-    const reason = rec.reason;
-    const action = rec.action as Record<string, unknown> | undefined;
-    const priority = typeof rec.priority === "number" && rec.priority >= 1 && rec.priority <= 5 ? Math.round(rec.priority) : 3;
-
-    if (
-      typeof type !== "string" || !typeSet.has(type) ||
-      !Array.isArray(factIds) || factIds.length === 0 ||
-      !factIds.every((id) => typeof id === "string" && factById.has(id)) ||
-      typeof reason !== "string" || reason.trim().length === 0 ||
-      !action || typeof action !== "object" ||
-      typeof action.opens !== "string" || !openSet.has(action.opens)
-    ) {
-      droppedCount += 1;
-      continue;
-    }
-
-    const cited = factIds.map((id) => factById.get(id as string)!);
-
-    // S2: remind only if overdue fact is eligible
-    if (type === "remind" && cited.some((f) => f.kind === "overdue" && f.values.eligible !== true)) {
-      droppedCount += 1;
-      continue;
-    }
-
-    // V3: forbidden or threat words
-    if (FORBIDDEN_RE.test(reason)) {
-      droppedCount += 1;
-      continue;
-    }
-
-    // V4: causal claims only when causalNote is set
-    if (CAUSAL_RE.test(reason) && !cited.some((f) => f.causalNote === true)) {
-      droppedCount += 1;
-      continue;
-    }
-
-    // V1: every number in reason must match a number in the cited facts
-    const allowedNums = allowedNumbersForFacts(cited);
-    const usedNums = numbersInText(reason);
-    if (usedNums.some((n) => !allowedNums.has(n))) {
-      droppedCount += 1;
-      continue;
-    }
-
-    const params: Record<string, string> = {};
-    if (action.params && typeof action.params === "object" && !Array.isArray(action.params)) {
-      for (const [k, v] of Object.entries(action.params as Record<string, unknown>)) {
-        if (typeof v === "string") params[k] = v;
-      }
-    }
-
-    verified.push({
-      id: typeof rec.id === "string" && rec.id ? rec.id : `model:${cited[0].id}`,
-      type: type as AdvisorSuggestion["type"],
-      factIds: factIds as string[],
-      reason: resolveLabels(reason.trim(), cited, pack),
-      action: { opens: action.opens as AdvisorSuggestion["action"]["opens"], params },
-      priority,
-      source: "model",
-    });
+  // V2: placeholders must resolve; every date must be a cited date; no name outside the cited customers.
+  if (PLACEHOLDER_RE.test(text)) return "V2";
+  const citedDates = new Set(cited.flatMap((f) => Object.values(f.values)).filter((v): v is string => typeof v === "string"));
+  const dates = text.match(DATE_RE) ?? [];
+  if (dates.some((d) => !citedDates.has(d))) return "V2";
+  const citedIds = new Set(cited.map((f) => f.subject).filter((id) => id !== ""));
+  for (const [id, name] of names) {
+    if (!citedIds.has(id) && name !== "" && text.includes(name)) return "V2";
+  }
+  const citedTokens = new Set([...citedIds].flatMap((id) => (names.get(id) ?? "").split(/\s+/)));
+  for (const word of text.match(/\p{Lu}\p{Ll}+/gu) ?? []) {
+    if (!citedTokens.has(word) && !ALLOWED_CAP.has(word)) return "V2";
   }
 
-  return { verified, droppedCount };
+  // V1: every other number in the reason must be a number a cited fact shows.
+  const allowed = allowedNumbers(cited);
+  const rest = text.replace(DATE_RE, " ");
+  for (const m of rest.match(NUMBER_RE) ?? []) {
+    if (!allowed.has(m.replace(/,/g, ""))) return "V1";
+  }
+  return null;
 }

@@ -234,6 +234,6 @@ export function buildDemoSaved(
     cashOnHand: { paise: cashOnHandPaise, asOf: todayIso },
     reminders: { events: [] },
     dismissedAlertIds: [],
-    advisorMemory: { accepted: {}, dismissed: {} },
+    advisorMemory: { byType: {}, bySubject: {}, dismissed: {} },
   };
 }

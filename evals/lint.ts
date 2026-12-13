@@ -73,6 +73,27 @@ function lintShop(doc: unknown): string[] {
   return out;
 }
 
+// K25 §4: voicenav scenarios. A shared customer list, then utterances with the expected registry command.
+const VOICENAV_EXPECT_KEYS = ["command", "risk", "position", "arg", "customer"];
+
+function lintVoicenav(doc: unknown): string[] {
+  if (!isObj(doc)) return ["voicenav.json must be an object"];
+  const out = unknownKeys(doc, ["customers", "scenarios"], "voicenav.json");
+  if (Array.isArray(doc.customers)) {
+    doc.customers.forEach((c, i) => isObj(c) && out.push(...unknownKeys(c, ["id", "name"], `voicenav.customers[${i}]`)));
+  }
+  if (!Array.isArray(doc.scenarios)) return [...out, "voicenav.json: scenarios must be a list"];
+  doc.scenarios.forEach((s, i) => {
+    if (!isObj(s)) return out.push(`voicenav[${i}] is not an object`);
+    const where = `voicenav[${i}] ${String(s.id)}`;
+    out.push(...unknownKeys(s, ["id", "lang", "utterance", "expect"], where));
+    if (!["hi", "hinglish", "en"].includes(String(s.lang))) out.push(`${where}: lang must be hi, hinglish or en`);
+    if (!isObj(s.expect)) return out.push(`${where}: expect must be an object`);
+    out.push(...unknownKeys(s.expect, VOICENAV_EXPECT_KEYS, `${where}.expect`));
+  });
+  return out;
+}
+
 /** Schema per file under evals/scenarios. A file with no schema fails the lint. */
 /** Keys allowed in an ask scenario's `expect` (K20 §7). */
 export const ASK_EXPECT_KEYS = ["kind", "q", "valuePaise", "reason"];
@@ -109,6 +130,28 @@ function lintCollections(doc: unknown): string[] {
   });
 }
 
+// K23 §8: advisor scenarios. A fixed shop, and the expected suggestion types, shown count and more count (rule floor).
+const ADVISOR_KEYS = ["id", "lang", "now", "customers", "entries", "commitments", "cash", "expect"];
+const ADVISOR_CUSTOMER_KEYS = ["id", "name", "phone", "consent"];
+const ADVISOR_ENTRY_KEYS = ["customerId", "kind", "amountPaise", "createdAt"];
+const ADVISOR_COMMITMENT_KEYS = ["label", "amountPaise", "dueDate", "paid"];
+const ADVISOR_EXPECT_KEYS = ["types", "shown", "more"];
+
+function lintAdvisor(doc: unknown): string[] {
+  if (!Array.isArray(doc)) return ["advisor.json must be a list"];
+  return doc.flatMap((s, i) => {
+    if (!isObj(s)) return [`advisor[${i}] is not an object`];
+    const where = `advisor[${i}] ${String(s.id)}`;
+    const out = unknownKeys(s, ADVISOR_KEYS, where);
+    if (Array.isArray(s.customers)) s.customers.forEach((c, k) => isObj(c) && out.push(...unknownKeys(c, ADVISOR_CUSTOMER_KEYS, `${where}.customers[${k}]`)));
+    if (Array.isArray(s.entries)) s.entries.forEach((e, k) => isObj(e) && out.push(...unknownKeys(e, ADVISOR_ENTRY_KEYS, `${where}.entries[${k}]`)));
+    if (Array.isArray(s.commitments)) s.commitments.forEach((c, k) => isObj(c) && out.push(...unknownKeys(c, ADVISOR_COMMITMENT_KEYS, `${where}.commitments[${k}]`)));
+    if (!isObj(s.expect)) return [...out, `${where}: expect must be an object`];
+    out.push(...unknownKeys(s.expect, ADVISOR_EXPECT_KEYS, `${where}.expect`));
+    return out;
+  });
+}
+
 // K22 §6: the demo flow. One seeded run, read in order by evals/demo.eval.test.ts.
 const DEMO_KEYS = ["id", "now", "shop", "customers", "entries", "commitments", "cashOnHand", "briefing", "ask", "record", "expect"];
 function lintDemo(doc: unknown): string[] {
@@ -123,6 +166,8 @@ export const SCENARIO_SCHEMAS: Record<string, (doc: unknown) => string[]> = {
   "conversation/conversation.json": lintConversation,
   "conversation/shop.json": lintShop,
   "ask/ask.json": lintAsk,
+  "advisor/advisor.json": lintAdvisor,
+  "voicenav/voicenav.json": lintVoicenav,
 };
 
 /** Lints one scenario file, given its path relative to evals/scenarios (e.g. "parse/parse.json"). */

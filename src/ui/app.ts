@@ -16,15 +16,15 @@ import { checkBill, checkBillNumbers, checkBills, checkLedger, checkSingleShop }
 import type { Bill, StoredEntry } from "../ledger/types";
 import { askAssistant, generateSuggestions } from "../ai/assistant";
 import { buildScreenContext } from "../ai/context";
-import { advise } from "../advisor/advise";
-import type { AdvisorResult } from "../advisor/types";
+import { advise, type Advice } from "../advisor/advise";
+import { recordOutcome } from "../advisor/memory";
 import { ask } from "../ask/ask";
 import { renderBriefing } from "../briefing/briefing";
 import { ollamaClient } from "../model/client";
 import { addCommitment, setCommitmentStatus } from "../problems/commitments";
 import { runBarCommand, runBarCommandAsync, isBarShortcut, type BarResult } from "./agentBar";
 import {
-  advisorCardHtml, briefingCardHtml, cashRadarHtml, computeIntel, matchVoiceIntel,
+  advisorCardHtml, briefingCardHtml, cashRadarHtml, computeIntel, ensureAdvisorMemory, matchVoiceIntel,
   prepareReminderDraft, presetSwitcherHtml, recordReminderEvent, reminderDraftModalHtml, type ReminderDraft,
 } from "./intelligence";
 import { BUSINESS_PRESETS } from "./presets";
@@ -50,6 +50,8 @@ import { VoiceInput } from "../voice/service";
 import { openLocalStore, startSyncHook, type SyncHook } from "../sync/hook";
 import { httpTransport, type SyncConfig } from "../sync/httpTransport";
 import type { OwnerStatus } from "../sync/status";
+import { backupDue } from "../sync/backup";
+import { mergeSaved, pulledSnapshot, stateRecords } from "../sync/restore";
 import type { SyncState } from "../sync/engine";
 import { syncChipText } from "./syncChip";
 import { DailyCostCap } from "../voice/cap";
@@ -57,6 +59,8 @@ import { voiceReply } from "../voice/replies";
 import { buildDemoSaved } from "./demoData";
 import { label, type LabelKey } from "./labels";
 import { hapticTick } from "./feedback";
+import { activeBrowseTab, BROWSE_TABS, MAX_GHOST_CHIPS, orbPhase, type BrowseTab } from "./stage";
+import { createVoiceSession, transitionSession, type VoiceSessionEvent, type VoiceSessionState } from "../voice/session";
 import { qrSvg } from "../billing/qr";
 import { isValidUpiId, upiPayLink } from "../billing/upi";
 import devanagariFontUrl from "../pdf/fonts/NotoSansDevanagari_400Regular.ttf?url";
@@ -107,7 +111,9 @@ interface Ui {
   onbStep: 1 | 2 | 3;
   wisprAutoSend: boolean;
   barOpen: boolean; // the agent bar's reply overlay (agentBar.ts)
-  advisor: AdvisorResult | null;
+  typeOpen: boolean; // K26: the [⌨] text box on the Voice Stage (Home); the bar stays hidden until it is opened
+  continuous: boolean; // K26 Setup: keep the mic open after a reply (K24 session setting)
+  advisor: Advice | null;
   advisorLoading: boolean;
   advisorKey: string;
   payableFormOpen: boolean;
@@ -117,6 +123,7 @@ interface Ui {
 const UNITS = ["kg", "g", "l", "ml", "pc", "dozen", "packet", "quintal"];
 const DRAFT_KEY = "lekhni.draft";
 const VOICE_KEY = "lekhni.voiceOut";
+const CONTINUOUS_KEY = "lekhni.continuous";
 const THEME_KEY = "lekhni.theme";
 const AI_CFG_KEY = "lekhni.aiConfig";
 const TTS_CFG_KEY = "lekhni.ttsConfig";
@@ -158,6 +165,15 @@ let saved: Saved = loadSaved(storage());
 function readDraft(): string {
   try { return storage()?.getItem(DRAFT_KEY) ?? ""; } catch { return ""; }
 }
+function readContinuous(): boolean {
+  try {
+    return storage()?.getItem(CONTINUOUS_KEY) !== "0";
+  } catch {
+    /* why: storage may be blocked; the default stays on for this visit */
+    return true;
+  }
+}
+
 function readVoiceOut(): boolean {
   try { return storage()?.getItem(VOICE_KEY) !== "0"; } catch { return true; }
 }
@@ -236,12 +252,36 @@ const ui: Ui = {
   onbStep: 1,
   wisprAutoSend: readWisprAutoSend(),
   barOpen: false,
+  typeOpen: false,
+  continuous: readContinuous(),
   advisor: null,
   advisorLoading: false,
   advisorKey: "",
   payableFormOpen: false,
   activeDraft: null,
 };
+
+// K24: the voice session machine. The page reports what happened; the machine decides the phase the orb shows.
+let voice: VoiceSessionState = createVoiceSession(ui.continuous);
+function voiceDispatch(e: VoiceSessionEvent): void {
+  const was = voice.phase;
+  voice = transitionSession(voice, e, Date.now());
+  if (voice.phase === "listening" && micRun === null) voice = { ...voice, phase: "off" };
+  if (e.type === "tts_end" && was === "speaking" && !voice.continuous && micRun) endMic("idle");
+}
+/** The page's own return to listening after a reply that was silent or not spoken. */
+function voiceBackToListening(): void {
+  if (voice.phase === "understanding" || voice.phase === "asking" || voice.phase === "acting") {
+    voice = { ...voice, phase: micRun ? "listening" : "off" };
+  }
+}
+/** Stops speech and tells the machine the reply ended. Used by the orb tap, the stop pill and the voice toggle. */
+function stopSpeech(): void {
+  ttsEngine.stop();
+  ui.speaking = false;
+  ui.ttsState = "idle";
+  voiceDispatch({ type: "tts_end" });
+}
 
 const ttsEngine = new NeuralTtsEngine(ui.ttsConfig);
 const wispr = new WisprDetector({
@@ -252,7 +292,10 @@ let suggestSeq = 0;
 
 applyTheme(ui.theme);
 
-function persist(): void { saveState(storage(), saved); }
+function persist(): void {
+  saveState(storage(), saved);
+  syncHook?.recordState(stateRecords(saved));
+}
 
 // ---------- sync (K09) ----------
 const SYNC_KEY = "lekhni.sync";
@@ -276,8 +319,11 @@ function chipText(): string {
 
 function syncChipHtml(): string {
   const chip = `<span class="badge ${syncStatus ? TONE[syncStatus.tone] : "zero"}" id="sync-chip" role="status">${esc(chipText())}</span>`;
+  // K09 §4: without persistent storage, the owner is warned and asked for a backup once a week.
+  const due = !storageKept && backupDue(lastBackupMs(), Date.now());
   const warn = storageKept ? "" : ` <span class="badge due">${esc(L("storage_warn"))}</span>`;
-  return `<span class="sync-line">${chip}${warn}</span>`;
+  const prompt = due ? ` <button class="link-btn" type="button" data-act="backup">${esc(L("backup_due"))}</button>` : "";
+  return `<span class="sync-line">${chip}${warn}${prompt}</span>`;
 }
 
 function paintSync(): void {
@@ -294,12 +340,31 @@ async function bootSync(): Promise<void> {
     transport: cfg ? httpTransport(cfg) : undefined,
     onStatus: (st, raw) => { syncStatus = st; syncRaw = raw; paintSync(); },
   });
+  // K09 §3, §6: a new device takes the shop's data from the server; a device with a session takes entries it lacks.
+  const pulled = await syncHook.pull();
+  if (pulled.length > 0) {
+    const next = mergeSaved(saved, pulledSnapshot(pulled));
+    if (next !== saved) {
+      saved = next;
+      if (saved.session) ui.view = { name: "home" };
+      persist();
+      render();
+    }
+  }
   syncHook.record(saved.session?.ledger.entries ?? []);
+  syncHook.recordState(stateRecords(saved)); // a device saved before this sync existed sends its shop records once
   // K09 §4: ask the browser to keep this origin's storage. "false" means it may be evicted, so the owner is warned.
   try {
     const kept = await navigator.storage?.persist?.();
     if (kept === false) { storageKept = false; render(); }
   } catch { /* why: this browser has no speech API, so there is nothing to warn about */ }
+}
+
+const BACKUP_KEY = "lekhni.backupAt";
+function lastBackupMs(): number | null {
+  const raw = storage()?.getItem(BACKUP_KEY);
+  const v = raw ? Number(raw) : NaN;
+  return Number.isFinite(v) ? v : null;
 }
 
 /** K09 §4: the whole saved state as a JSON file the owner keeps. */
@@ -313,6 +378,8 @@ function downloadBackup(): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try { storage()?.setItem(BACKUP_KEY, String(Date.now())); } catch { /* why: storage may be blocked; the prompt then returns next visit */ }
+  render();
 }
 function writeDraft(text: string): void {
   try { storage()?.setItem(DRAFT_KEY, text); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
@@ -365,6 +432,8 @@ function speakReply(text: string): void {
     onState: (state) => {
       ui.ttsState = state;
       ui.speaking = state === "speaking";
+      if (state === "idle") voiceDispatch({ type: "tts_end" });
+      else voiceDispatch({ type: "tts_start" });
       syncOrbDom();
     },
   });
@@ -443,6 +512,7 @@ function refreshAdvisor(force = false): void {
   const s = saved.session;
   if (!s) return;
   const now = nowCtx().now;
+  const mem = ensureAdvisorMemory(saved.advisorMemory);
   const key = [
     saved.businessType ?? "trader",
     s.lang,
@@ -450,25 +520,29 @@ function refreshAdvisor(force = false): void {
     (saved.commitments?.events ?? []).length,
     (saved.reminders?.events ?? []).length,
     saved.cashOnHand?.paise ?? "none",
-    (saved.dismissedAlertIds ?? []).join(","),
+    Object.keys(mem.dismissed).join(","),
   ].join("|");
   if (!force && ui.advisorKey === key && (ui.advisor || ui.advisorLoading)) return;
   ui.advisorKey = key;
   const snap = computeIntel(saved, now);
   if (!snap) return;
-  ui.advisor = snap.fallbackAdvisor;
+  ui.advisor = snap.fallbackAdvice;
   ui.advisorLoading = true;
   const seq = ++advisorSeq;
-  void advise(snap.pack, {
-    client: LOCAL_ADVISOR_CLIENT,
+  void advise({
+    pack: snap.pack,
+    names: snap.names,
     lang: s.lang,
-    memory: saved.advisorMemory,
-    dismissedFactIds: saved.dismissedAlertIds,
+    memory: mem,
+    client: LOCAL_ADVISOR_CLIENT,
   }).then((res) => {
     if (seq !== advisorSeq) return;
     ui.advisorLoading = false;
     ui.advisor = res;
     if (ui.view.name === "home") render();
+  }).catch(() => {
+    if (seq !== advisorSeq) return;
+    ui.advisorLoading = false;
   });
 }
 
@@ -488,8 +562,8 @@ function loadFullDemo(businessType: BusinessType = saved.businessType ?? "trader
   const greeting = currentLang() === "hi"
     ? `${name} खुल गया है। आप बोलकर बिक्री, उधार या हिसाब पूछ सकते हैं।`
     : currentLang() === "en"
-      ? `${name} loaded. Review your morning briefing, cash radar, and AI suggestions.`
-      : `${name} khul gaya hai. Morning briefing, cash radar aur AI suggestions dekhein.`;
+      ? `${name} loaded. Speak a sale, or ask for your morning briefing or cash check.`
+      : `${name} khul gaya hai. Morning briefing, cash check ya bikri bolkar pooch sakte hain.`;
   speakReply(greeting);
 }
 
@@ -568,7 +642,7 @@ function applyBarResult(r: BarResult, clean: string): void {
   const ts = shortTime();
 
   // Route open-ended contextual questions (when no confirmation is pending and K04 returned unknown)
-  // first to the pure K20 ledger Q&A engine, then to the screen-aware AI assistant.
+  // to the lightweight screen-aware AI assistant. Money writes ALWAYS stay in the K05 engine.
   if (!s.pending && turn.intent === "unknown") {
     ui.lines.push({ who: "you", text: clean, time: ts });
     ui.draft = "";
@@ -648,10 +722,11 @@ const localVoice = new VoiceInput({
 async function listen(): Promise<void> {
   const s = saved.session;
   if (!s) return;
+  // K26 §1: tapping the orb while a reply plays stops the reply; the next tap starts listening.
   if (ui.speaking || ui.ttsState === "loading") {
-    ttsEngine.stop();
-    ui.speaking = false;
-    ui.ttsState = "idle";
+    stopSpeech();
+    render();
+    return;
   }
   if (micRun) { endMic("user"); return; }
   if (micStarting) return;
@@ -662,6 +737,7 @@ async function listen(): Promise<void> {
     return;
   }
   micStarting = true;
+  voiceDispatch({ type: "start" });
   playTone(520, 75);
   ui.listening = true;
   say(voiceReply(s.lang, "model_loading"));
@@ -678,6 +754,7 @@ async function listen(): Promise<void> {
     // The model did not load. Typing still works; the notice says so.
     micStarting = false;
     ui.listening = false;
+    voiceDispatch({ type: "error", message: "model" });
     say(voiceReply(s.lang, "type_instead"));
     render();
     document.getElementById("typebox")?.focus();
@@ -689,6 +766,7 @@ async function listen(): Promise<void> {
   } catch {
     micStarting = false;
     ui.listening = false;
+    voiceDispatch({ type: "error", message: "mic" });
     say(voiceReply(s.lang, "mic_denied"));
     render();
     document.getElementById("typebox")?.focus();
@@ -700,6 +778,7 @@ async function listen(): Promise<void> {
   run.timer = window.setInterval(() => micTick(run), 250);
   micRun = run;
   micStarting = false;
+  voiceDispatch({ type: "mic_ready" });
   say(voiceReply(s.lang, "listening"));
   render();
 }
@@ -722,6 +801,8 @@ function micTick(run: MicRun): void {
 function queueSegment(run: MicRun): boolean {
   const pcm = run.capture.take();
   if (pcm.length < STT_RATE / 4 || !hasSpeechEnergy(pcm)) return false; // under 0.25s or pure silence: nothing to send
+  voiceDispatch({ type: "speech_start" });
+  voiceDispatch({ type: "segment", text: "" });
   const blob = encodeWav(pcm); // in memory for this one call; dropped after transcription
   say(run.lang === "en" ? "Transcribing…" : run.lang === "hi" ? "समझ रहा हूँ…" : "Samajh raha hoon…");
   render();
@@ -732,6 +813,8 @@ function queueSegment(run: MicRun): boolean {
       hintTerms: s ? [...s.items.map((i) => i.name), ...s.customers.map((c) => c.name)] : [],
     });
     if (!out.ok) {
+      if (out.reason === "silence") voiceBackToListening();
+      else voiceDispatch({ type: "error", message: out.message });
       if (out.reason !== "silence") { say(out.message, "error"); render(); }
       else if (micRun === run) { say(voiceReply(run.lang, "listening")); render(); }
       else { ui.notices.clear(); render(); }
@@ -742,6 +825,7 @@ function queueSegment(run: MicRun): boolean {
     const box = document.getElementById("typebox") as HTMLTextAreaElement | null;
     if (box) box.value = out.text; // the transcript appears in the composer as typed text
     runText(out.text);
+    voiceBackToListening();
   });
   return true;
 }
@@ -757,6 +841,7 @@ function endMic(reason: "user" | "idle"): void {
   }
   clearInterval(run.timer);
   micRun = null;
+  voiceDispatch({ type: "stop" });
   run.capture.close();
   ui.listening = false;
   if (!queued) say(voiceReply(run.lang, "mic_closed"));
@@ -954,7 +1039,7 @@ function header(title: string, back: boolean): string {
     </div>
     <div class="topbar-controls">
       <div class="seg" role="group" aria-label="${esc(L("lang_label"))}">${switcher}</div>
-      <div class="ctrl-group">${voiceToggle}${themeBtn}</div>
+      <div class="ctrl-group">${voiceToggle}${themeBtn}${saved.session ? `<button class="icon-btn" data-act="go" data-to="setup" aria-label="${esc(L("btn_setup"))}">${ICO.gear}</button>` : ""}</div>
     </div>
   </header>`;
 }
@@ -1053,6 +1138,10 @@ function renderBar(): void {
       }).observe(root);
     }
   }
+  // K26 §1: on Home the bar is closed until [⌨] opens it. Voice and the stage carry the page otherwise.
+  root.hidden = !ui.typeOpen && ui.view.name !== "talk";
+  root.classList.toggle("is-type-open", ui.typeOpen);
+  document.querySelector<HTMLElement>(".type-toggle")?.setAttribute("aria-expanded", String(ui.typeOpen));
   alignBarToColumn();
   // On Home the bar moves to the middle of the page (the slot under the orb); on every other page it is pinned to the top.
   const slot = document.getElementById("home-bar-slot");
@@ -1163,19 +1252,22 @@ function syncBarBox(): void {
 }
 
 function focusBar(): void {
+  if (!ui.typeOpen) {
+    ui.typeOpen = true;
+    renderBar();
+  }
   document.getElementById("typebox")?.focus();
 }
 
 function promptChips(): string {
-  const bType = saved.businessType ?? "trader";
-  const presetPrompts = BUSINESS_PRESETS[bType]?.quickPrompts[currentLang()] ?? QUICK_PROMPTS[currentLang()];
   const items = ui.suggestions.length > 0
     ? ui.suggestions
-    : presetPrompts.map((p) => ({ label: p, utterance: p, kind: "query" as const }));
+    : QUICK_PROMPTS[currentLang()].map((p) => ({ label: p, utterance: p, kind: "query" as const }));
+  // K26 §1: at most three ghost chips.
   return `<div class="chips-wrap">
     <span class="chips-label">${esc(L("quick_try"))}</span>
     <div id="dynamic-chips" class="chips">
-      ${items.map((it) => `<button class="prompt-chip" data-act="quick" data-text="${esc(it.utterance)}">${esc(it.label)}</button>`).join("")}
+      ${items.slice(0, MAX_GHOST_CHIPS).map((it) => `<button class="prompt-chip" data-act="quick" data-text="${esc(it.utterance)}">${esc(it.label)}</button>`).join("")}
     </div>
   </div>`;
 }
@@ -1259,47 +1351,45 @@ function voiceAgentStage(s: Session): string {
   const lastAppIdx = ui.lines.map((l, i) => (l.who === "app" ? i : -1)).filter((i) => i >= 0).pop();
   const lastApp = lastAppIdx !== undefined ? ui.lines[lastAppIdx] : null;
   const lastYou = [...ui.lines].reverse().find((l) => l.who === "you") ?? null;
-  const orbInner = ui.listening || ui.speaking || ui.ttsState === "loading"
+  const phase = orbPhase(voice.phase);
+  const waving = phase === "listening" || phase === "speaking" || phase === "understanding";
+  const orbInner = waving
     ? `<span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`
     : ICO.mic;
-  const statusText = ui.listening
-    ? L("mic")
-    : ui.aiThinking
-      ? "Thinking…"
-      : ui.ttsState === "loading"
-        ? "Loading voice…"
-        : ui.speaking
-          ? L("speaking")
-          : (ui.voiceOut ? L("voice_on") : L("voice_off"));
+  const statusText = {
+    off: L("orb_tap_to_speak"),
+    listening: L("orb_listening"),
+    understanding: L("orb_understanding"),
+    speaking: L("speaking"),
+    error: L("orb_error_recover"),
+  }[phase];
+  const quiet = ui.listening || ui.speaking || ui.ttsState === "loading" || !!s.pending;
 
   return `<div class="voice-hero enter">
     <div class="orb-stage">
       <span id="orb-status" class="orb-status${ui.listening ? " is-live" : ""}">${esc(statusText)}</span>
-      <button id="voice-orb" class="orb-btn${ui.listening ? " is-listening" : ""}${ui.speaking || ui.ttsState === "loading" ? " is-speaking" : ""}" data-act="mic" aria-label="${esc(L("mic"))}">
+      <button id="voice-orb" class="orb-btn orb-${phase}${ui.listening ? " is-listening" : ""}${ui.speaking || ui.ttsState === "loading" ? " is-speaking" : ""}" data-act="mic" aria-label="${esc(L("mic"))}">
         ${orbInner}
       </button>
       ${lastApp
         ? `<div class="live-caption" aria-live="polite"><p>${esc(lastApp.text)}</p></div>`
         : `<p class="caption-sub">${esc(L("mic"))} — ${esc(L("type_placeholder"))}</p>`}
-      <div class="voice-actions">
-        ${lastApp && ttsSupported() ? `<button class="mini-pill" data-act="speak" data-i="${lastAppIdx}" aria-label="${esc(L("replay_voice"))}">${ICO.volOn}<span>${esc(L("replay_voice"))}</span></button>` : ""}
-        <button id="stop-voice-btn" class="mini-pill stop" data-act="stop-voice" ${ui.speaking || ui.ttsState === "loading" ? "" : "hidden"}>${ICO.x}<span>${esc(L("stop_voice"))}</span></button>
-        <button class="mini-pill" data-act="toggle-wispr" aria-pressed="${ui.wisprAutoSend}">${ICO.bolt}<span>${esc(L("auto_send"))}</span></button>
-        <button class="mini-pill" data-act="demo-script">${esc(L("demo_script"))}</button>
-      </div>
+      <button id="stop-voice-btn" class="mini-pill stop" data-act="stop-voice" ${ui.speaking || ui.ttsState === "loading" ? "" : "hidden"}>${ICO.x}<span>${esc(L("stop_voice"))}</span></button>
     </div>
-    ${ui.view.name === "home" ? `<div id="home-bar-slot" class="home-bar-slot" aria-hidden="true"></div>` : ""}
+    ${ui.view.name === "home" && ui.typeOpen ? `<div id="home-bar-slot" class="home-bar-slot" aria-hidden="true"></div>` : ""}
     ${lastYou ? `<div class="you-strip"><span class="you-tag">${esc(L("you_said"))}</span><span class="you-text">${esc(lastYou.text)}</span></div>` : ""}
     ${pendingCard(s)}
     ${notice()}
-    ${promptChips()}
+    <div class="thumb-dock">
+      ${quiet ? "" : promptChips()}
+      <button class="icon-btn type-toggle" data-act="type-toggle" aria-expanded="${ui.typeOpen}" aria-label="${esc(L("type_toggle"))}">⌨</button>
+    </div>
   </div>`;
 }
 
 function sideNav(active: View["name"]): string {
   const navItems: [View["name"], LabelKey, string][] = [
     ["home", "back_home", ICO.home],
-    ["talk", "talk_title", ICO.volOn],
     ["khata", "btn_khata", ICO.khata],
     ["bills", "btn_bill", ICO.bill],
     ["today", "btn_today", ICO.chart],
@@ -1327,7 +1417,7 @@ function homeView(s: Session): string {
   const today = daySummary(s.ledger, dayKeyOf(nowCtx()));
   const nowIso = nowCtx().now;
   const snap = computeIntel(saved, nowIso);
-  const advisorRes = ui.advisor ?? snap?.fallbackAdvisor ?? null;
+  const advice = ui.advisor ?? snap?.fallbackAdvice ?? null;
   const bType = saved.businessType ?? "trader";
 
   return `${presetSwitcherHtml(bType)}
@@ -1349,7 +1439,7 @@ function homeView(s: Session): string {
 
       ${snap ? briefingCardHtml(snap.briefing, s.lang) : ""}
       ${snap ? cashRadarHtml(saved, snap, ui.payableFormOpen) : ""}
-      ${advisorRes ? advisorCardHtml(advisorRes, ui.advisorLoading) : ""}
+      ${advice ? advisorCardHtml(advice, ui.advisorLoading) : ""}
       ${ui.activeDraft ? reminderDraftModalHtml(ui.activeDraft, dayKeyOf(nowCtx())) : ""}
 
       <div class="panel">
@@ -1359,15 +1449,27 @@ function homeView(s: Session): string {
         </div>
         ${owed}
       </div>
-
-      <div class="quick-nav">
-        <button class="nav-tile" data-act="go" data-to="khata">${ICO.khata}<span>${esc(L("btn_khata"))}</span></button>
-        <button class="nav-tile" data-act="go" data-to="bills">${ICO.bill}<span>${esc(L("btn_bill"))}</span></button>
-        <button class="nav-tile" data-act="go" data-to="today">${ICO.chart}<span>${esc(L("btn_today"))}</span></button>
-        <button class="nav-tile" data-act="go" data-to="setup">${ICO.gear}<span>${esc(L("btn_setup"))}</span></button>
-      </div>
     </div>
   </section>`;
+}
+
+/** K26 §1: the quiet browse strip under the topbar. Text tabs only, so it works without voice. */
+const TAB_LABEL: Record<BrowseTab, LabelKey> = { khata: "btn_khata", bills: "btn_bill", today: "btn_today" };
+/** K26 §2: browsed views keep voice one tap away (56px mini-orb and [⌨]). A waiting read-back shows as a bottom sheet. */
+function floatingDock(s: Session): string {
+  const phase = orbPhase(voice.phase);
+  const waving = phase === "listening" || phase === "speaking" || phase === "understanding";
+  const sheet = s.pending && !ui.typeOpen ? `<div class="pending-sheet">${pendingCard(s)}</div>` : "";
+  return `${sheet}<div class="mini-dock">
+    <button class="mini-orb orb-${phase}" data-act="mic" aria-label="${esc(L("mic"))}">${waving ? `<span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i></span>` : ICO.mic}</button>
+    <button class="icon-btn type-toggle" data-act="type-toggle" aria-expanded="${ui.typeOpen}" aria-label="${esc(L("type_toggle"))}">⌨</button>
+  </div>`;
+}
+
+function browseStrip(view: View["name"]): string {
+  const active = activeBrowseTab(view);
+  const tabs = BROWSE_TABS.map((t) => `<button class="browse-tab${active === t ? " is-active" : ""}" data-act="go" data-to="${t}"${active === t ? ` aria-current="page"` : ""}>${esc(L(TAB_LABEL[t]))}</button>`).join("");
+  return `<nav class="browse-strip" aria-label="${esc(L("btn_khata"))}">${tabs}</nav>`;
 }
 
 function talkView(s: Session): string {
@@ -1795,13 +1897,11 @@ function onboardingWizardView(): string {
 
   let stepCard = "";
   if (step === 1) {
-    const activeType = saved.businessType ?? "trader";
     stepCard = `<div class="onb-card enter">
       <h2 class="setup-heading">${esc(L("onb_q1"))}</h2>
       <p class="setup-sub">${esc(L("setup_subtitle"))}</p>
-      ${presetSwitcherHtml(activeType)}
       <label class="sr" for="onb-shop">${esc(L("shop_name"))}</label>
-      <input id="onb-shop" class="onb-input-lg" name="shop_name" required autofocus placeholder="e.g. Mehta Electricals & Hardware" value="${esc(d.shopName)}">
+      <input id="onb-shop" class="onb-input-lg" name="shop_name" required autofocus placeholder="e.g. Sharma Kirana Store" value="${esc(d.shopName)}">
       <button type="button" class="btn-secondary" data-act="onb-demo-shop">${ICO.bolt}<span>${esc(L("onb_demo_shop"))}</span></button>
       <div class="onb-nav">
         <button type="button" class="btn-primary" data-act="onb-next">${esc(L("onb_next"))} →</button>
@@ -1870,6 +1970,15 @@ function setupView(s: Session | null): string {
   const opt = (v: TaxStatus, k: LabelKey) => `<option value="${v}"${status === v ? " selected" : ""}>${esc(L(k))}</option>`;
   return `<section class="setup-shell enter">
     ${notice()}
+    <section class="voice-settings" aria-label="${esc(L("voice_settings"))}">
+      <h2 class="setup-heading">${esc(L("voice_settings"))}</h2>
+      <div class="voice-actions">
+        <button type="button" class="mini-pill" data-act="toggle-voice" aria-pressed="${ui.voiceOut}">${ui.voiceOut ? ICO.volOn : ICO.volOff}<span>${esc(ui.voiceOut ? L("voice_on") : L("voice_off"))}</span></button>
+        <button type="button" class="mini-pill" data-act="toggle-wispr" aria-pressed="${ui.wisprAutoSend}">${ICO.bolt}<span>${esc(L("auto_send"))}</span></button>
+        <button type="button" class="mini-pill" data-act="toggle-continuous" aria-pressed="${ui.continuous}">${esc(L("continuous_mode"))}</button>
+        <button type="button" class="mini-pill" data-act="demo-script">${esc(L("demo_script"))}</button>
+      </div>
+    </section>
     <form data-form="setup" class="panel-stack">
       <div class="voice-hero">
         <h2 class="setup-heading">${esc(L("setup_title"))}</h2>
@@ -1963,9 +2072,11 @@ function render(): void {
     ${hasRail ? sideNav(cur.name) : ""}
     <div class="main-col">
       ${header(title, back)}
+      ${s ? browseStrip(cur.name) : ""}
       ${body}
       ${siteFooter()}
     </div>
+    ${s && cur.name !== "home" && cur.name !== "talk" ? floatingDock(s) : ""}
   </div>`;
   const transcript = document.getElementById("transcript");
   if (transcript) transcript.scrollTop = transcript.scrollHeight;
@@ -2006,16 +2117,22 @@ document.addEventListener("click", (e) => {
       render();
       break;
     }
+    case "type-toggle":
+      if (ui.typeOpen) { ui.typeOpen = false; renderBar(); } else focusBar();
+      break;
+    case "toggle-continuous": {
+      ui.continuous = !ui.continuous;
+      try { storage()?.setItem(CONTINUOUS_KEY, ui.continuous ? "1" : "0"); } catch { /* why: storage may be blocked; the setting holds for this visit */ }
+      voice = { ...voice, continuous: ui.continuous };
+      render();
+      break;
+    }
     case "bar-close": ui.barOpen = false; renderBar(); break;
     case "bar-toggle": ui.barOpen = !ui.barOpen; renderBar(); break;
     case "toggle-voice": {
       ui.voiceOut = !ui.voiceOut;
       try { storage()?.setItem(VOICE_KEY, ui.voiceOut ? "1" : "0"); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
-      if (!ui.voiceOut) {
-        ttsEngine.stop();
-        ui.speaking = false;
-        ui.ttsState = "idle";
-      }
+      if (!ui.voiceOut) stopSpeech();
       render();
       break;
     }
@@ -2242,9 +2359,7 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "stop-voice": {
-      ttsEngine.stop();
-      ui.speaking = false;
-      ui.ttsState = "idle";
+      stopSpeech();
       syncOrbDom();
       const stopBtn = document.getElementById("stop-voice-btn");
       if (stopBtn) stopBtn.hidden = true;
@@ -2291,35 +2406,27 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "advisor-dismiss": {
-      const sug = ui.advisor?.suggestions.find((x) => x.id === id);
-      if (!sug) break;
-      const mem = saved.advisorMemory ?? { accepted: {}, dismissed: {} };
-      const dismissedFacts = [...new Set([...(saved.dismissedAlertIds ?? []), ...sug.factIds])];
-      saved = {
-        ...saved,
-        dismissedAlertIds: dismissedFacts,
-        advisorMemory: { ...mem, dismissed: { ...mem.dismissed, [sug.type]: (mem.dismissed[sug.type] ?? 0) + 1 } },
-      };
+      const sug = ui.advisor?.shown.find((x) => x.id === id);
+      const snap = computeIntel(saved, nowCtx().now);
+      if (!sug || !snap) break;
+      saved = { ...saved, advisorMemory: recordOutcome(ensureAdvisorMemory(saved.advisorMemory), sug, "dismissed", snap.pack) };
       persist();
       refreshAdvisor(true);
       render();
       break;
     }
     case "advisor-act": {
-      const sug = ui.advisor?.suggestions.find((x) => x.id === id);
-      if (!sug) break;
-      const mem = saved.advisorMemory ?? { accepted: {}, dismissed: {} };
-      saved = {
-        ...saved,
-        advisorMemory: { ...mem, accepted: { ...mem.accepted, [sug.type]: (mem.accepted[sug.type] ?? 0) + 1 } },
-      };
+      const sug = ui.advisor?.shown.find((x) => x.id === id);
+      const snap = computeIntel(saved, nowCtx().now);
+      if (!sug || !snap) break;
+      saved = { ...saved, advisorMemory: recordOutcome(ensureAdvisorMemory(saved.advisorMemory), sug, "accepted", snap.pack) };
       persist();
       const { opens, params } = sug.action;
       if (opens === "k21_draft" && params.customerId) {
         ui.activeDraft = prepareReminderDraft(saved, params.customerId, nowCtx().now);
         render();
-      } else if (opens === "k20_question" && params.q) {
-        runText(params.q);
+      } else if (opens === "k20_question") {
+        runText(currentLang() === "en" ? "Who owes the most?" : "Sabse zyada baaki kiska hai?");
       } else if (opens === "k22_commitment") {
         ui.payableFormOpen = true;
         render();
@@ -2451,6 +2558,7 @@ document.addEventListener("submit", (e) => {
   else if (kind === "setup") saveSetup(form);
   else if (kind === "rename") renameCustomer(form.dataset.id ?? "", String(new FormData(form).get("name") ?? ""));
   else if (kind === "phone") savePhoneFor(form.dataset.id ?? "", String(new FormData(form).get("phone") ?? ""), new FormData(form).get("consent") === "on");
+  else if (kind === "cancel") cancelSavedBill(form.dataset.id ?? "", String(new FormData(form).get("reason") ?? ""));
   else if (kind === "add-commitment") {
     const fd = new FormData(form);
     const label = String(fd.get("label") ?? "").trim();
@@ -2489,7 +2597,6 @@ document.addEventListener("submit", (e) => {
     say(`Promise recorded for ${promisedOn} — Cash Radar updated.`);
     render();
   }
-  else if (kind === "cancel") cancelSavedBill(form.dataset.id ?? "", String(new FormData(form).get("reason") ?? ""));
 });
 
 // K14 §3: a reply stops at once when the shopkeeper starts typing or dictating into the composer. Our own writes do not stop it.
@@ -2517,4 +2624,4 @@ render();
 void bootSync();
 // On a desktop, dictation (Wispr Flow) types into whatever field has focus, so the bar takes focus on open.
 // Not on phones: a focused field there would open the keyboard.
-if (saved.session && window.matchMedia("(pointer: fine)").matches) focusBar();
+if (saved.session && ui.view.name !== "home" && window.matchMedia("(pointer: fine)").matches) focusBar();

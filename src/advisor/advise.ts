@@ -1,160 +1,124 @@
-// K23 §5. Local Business Advisor orchestrator (deepseek-r1:8b -> qwen3:8b -> deterministic rule floor).
+// K23 §3–§6. The advisor's one entry point. The rule floor always runs. A model, when one is reachable, may rephrase
+// floor suggestions, reorder them, or add new ones, and every model suggestion must pass the schema check (S3) and the
+// verifier (§6). A failing one is replaced by its floor version, or dropped. Nothing here writes (S1).
 import type { Lang } from "../engine/types";
-import type { ModelClient } from "../model/client";
-import { resolveModel, ROUTES } from "../model/routing";
-import { ruleFloorSuggestions, sortWithMemory } from "./rules";
-import {
-  ACTION_OPENS,
-  SUGGESTION_TYPES,
-  type AdvisorMemory,
-  type AdvisorResult,
-  type AdvisorSuggestion,
-  type ContextPack,
-} from "./types";
-import { verifyModelSuggestions } from "./verify";
+import { ModelUnavailable, type ModelClient } from "../model/client";
+import { resolveModel } from "../model/routing";
+import { ADVISOR_CONFIG, type AdvisorConfig } from "./config";
+import type { AdvisorMemory } from "./memory";
+import { rankSuggestions, withoutDismissed } from "./memory";
+import { type ContextPack } from "./pack";
+import { ADVICE_SCHEMA, SYSTEM_PROMPT, userMessage } from "./prompt";
+import { OPENS, PARAM_KEYS, SUGGESTION_TYPES, ruleSuggestions, typeAllows, type Action, type Opens, type Suggestion, type SuggestionType } from "./rules";
+import { verify } from "./verify";
 
-export const MAX_SHOWN_SUGGESTIONS = 3;
-
-export const ADVISOR_SCHEMA = {
-  type: "object",
-  properties: {
-    suggestions: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string" },
-          type: { type: "string", enum: [...SUGGESTION_TYPES] },
-          factIds: { type: "array", items: { type: "string" } },
-          reason: { type: "string" },
-          action: {
-            type: "object",
-            properties: {
-              opens: { type: "string", enum: [...ACTION_OPENS] },
-              params: { type: "object" },
-            },
-            required: ["opens", "params"],
-          },
-          priority: { type: "integer" },
-        },
-        required: ["id", "type", "factIds", "reason", "action", "priority"],
-      },
-    },
-  },
-  required: ["suggestions"],
-} as const;
-
-function stripThink(raw: string): string {
-  return raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+export interface Advice {
+  /** "model" when a reply was read; "basic" when the rule floor alone is shown (the app says so). */
+  mode: "model" | "basic";
+  shown: Suggestion[];
+  more: number;
+  /** Model suggestions dropped by the schema check or the verifier. Counted only; no text kept. */
+  dropped: number;
 }
 
-function buildSystemPrompt(lang: Lang): string {
-  const langLabel = lang === "hi" ? "Hindi (Devanagari)" : lang === "hinglish" ? "Hinglish" : "concise Indian English";
-  return [
-    `You are a financial intelligence advisor for an Indian small business. Reply in ${langLabel}.`,
-    "You receive a JSON ContextPack of verified accounting facts (with subject IDs, never names or phones).",
-    "Pick up to 3 highest-impact next steps. Rules:",
-    "1. Every number (rupees in ₹, days, percentages, counts) in `reason` MUST match the cited fact values exactly. Remember *Paise values are paise (divide by 100 for ₹).",
-    "2. Use `{{subject}}` (e.g. `{{demo-c1}}`) when referring to a customer/subject ID from a fact.",
-    "3. Never invent numbers, never claim GST filing/approval, never suggest loans or borrowing, never use threats.",
-    "4. Output ONLY JSON matching the schema: {\"suggestions\": [...]}",
-  ].join("\n");
+const KEYS = ["id", "type", "factIds", "reason", "action", "priority"] as const;
+const ACTION_KEYS = ["opens", "params"] as const;
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const exactKeys = (x: Record<string, unknown>, keys: readonly string[]): boolean =>
+  Object.keys(x).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(x, k));
+
+/** S3: a closed schema. Unknown fact, extra field, unknown type or action, or a parameter outside its flow: null. */
+export function validateSuggestion(raw: unknown, pack: ContextPack): Suggestion | null {
+  if (!isObj(raw) || !exactKeys(raw, KEYS)) return null;
+  const { id, type, factIds, reason, action, priority } = raw;
+  if (typeof id !== "string" || id === "") return null;
+  if (typeof type !== "string" || !(SUGGESTION_TYPES as readonly string[]).includes(type)) return null;
+  if (!Array.isArray(factIds) || factIds.length === 0) return null;
+  const byId = new Map(pack.facts.map((f) => [f.id, f]));
+  if (!factIds.every((f): f is string => typeof f === "string" && byId.has(f))) return null;
+  const cited = factIds.map((f) => byId.get(f as string)!);
+  if (!typeAllows(type as SuggestionType, cited)) return null;
+  if (typeof reason !== "string" || reason.trim() === "" || /[\r\n]/.test(reason)) return null;
+  if (!isObj(action) || !exactKeys(action, ACTION_KEYS)) return null;
+  const { opens, params } = action;
+  if (typeof opens !== "string" || !(OPENS as readonly string[]).includes(opens)) return null;
+  if (!isObj(params)) return null;
+  const allowed = PARAM_KEYS[opens as Opens];
+  const subjects = new Set(cited.map((f) => f.subject));
+  for (const [k, v] of Object.entries(params)) {
+    if (!allowed.includes(k) || typeof v !== "string" || !subjects.has(v)) return null;
+  }
+  if (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > 5) return null;
+  const out: Suggestion = {
+    id, type: type as SuggestionType, factIds: factIds as string[], reason,
+    action: { opens: opens as Opens, params: params as Record<string, string> } as Action, priority,
+  };
+  return out;
 }
 
-function mergeWithFloor(
-  verified: AdvisorSuggestion[],
-  floor: AdvisorSuggestion[],
-  memory?: AdvisorMemory,
-): AdvisorSuggestion[] {
-  const byFact = new Map<string, AdvisorSuggestion>();
-  for (const s of verified) {
-    const key = s.factIds[0];
-    if (key && !byFact.has(key)) byFact.set(key, s);
-  }
-  for (const f of floor) {
-    const key = f.factIds[0];
-    if (key && !byFact.has(key)) byFact.set(key, f);
-  }
-  return sortWithMemory([...byFact.values()], memory);
-}
+const key = (s: Suggestion): string => `${s.type}|${[...s.factIds].sort().join(",")}`;
 
-export async function advise(
-  pack: ContextPack,
-  opts: {
-    client: ModelClient | null;
-    lang?: Lang;
-    memory?: AdvisorMemory;
-    dismissedFactIds?: readonly string[];
-  },
-): Promise<AdvisorResult> {
-  const lang = opts.lang ?? "en";
-  const dismissed = new Set(opts.dismissedFactIds ?? []);
-  const activeFacts = pack.facts.filter((f) => !dismissed.has(f.id));
-  const activePack: ContextPack = { ...pack, facts: activeFacts };
-
-  const floor = ruleFloorSuggestions(activePack, lang, opts.memory);
-  if (activeFacts.length === 0 || opts.client === null) {
-    return {
-      suggestions: floor.slice(0, MAX_SHOWN_SUGGESTIONS),
-      totalAvailable: floor.length,
-      mode: "basic",
-      modelUsed: null,
-      droppedByVerifier: 0,
-    };
-  }
-
+/** One reply read as the schema list, or null. Strips <think> blocks first (K05 §6). */
+export function parseReply(reply: string): unknown[] | null {
   try {
-    const installed = await opts.client.installed(ROUTES.reason.timeoutMs);
-    const model = resolveModel("reason", installed);
-    if (!model) {
-      return {
-        suggestions: floor.slice(0, MAX_SHOWN_SUGGESTIONS),
-        totalAvailable: floor.length,
-        mode: "basic",
-        modelUsed: null,
-        droppedByVerifier: 0,
-      };
-    }
-
-    // Serialise ONLY facts (never subjectLabels / PII) to the model.
-    const payload = JSON.stringify({ asOf: activePack.asOf, facts: activePack.facts });
-    const raw = await opts.client.chat({
-      model,
-      system: buildSystemPrompt(lang),
-      user: payload,
-      schema: ADVISOR_SCHEMA,
-      timeoutMs: ROUTES.reason.timeoutMs,
-      think: model.startsWith("deepseek-r1"),
-      numPredict: 700,
-    });
-
-    const parsed = JSON.parse(stripThink(raw)) as { suggestions?: unknown };
-    const { verified, droppedCount } = verifyModelSuggestions(parsed.suggestions, activePack);
-    if (verified.length === 0) {
-      return {
-        suggestions: floor.slice(0, MAX_SHOWN_SUGGESTIONS),
-        totalAvailable: floor.length,
-        mode: "basic",
-        modelUsed: model,
-        droppedByVerifier: droppedCount,
-      };
-    }
-
-    const merged = mergeWithFloor(verified, floor, opts.memory);
-    return {
-      suggestions: merged.slice(0, MAX_SHOWN_SUGGESTIONS),
-      totalAvailable: merged.length,
-      mode: "model",
-      modelUsed: model,
-      droppedByVerifier: droppedCount,
-    };
+    const obj = JSON.parse(reply.replace(/<think>[\s\S]*?<\/think>/g, "")) as unknown;
+    return isObj(obj) && Array.isArray(obj.suggestions) ? obj.suggestions : null;
   } catch {
-    return {
-      suggestions: floor.slice(0, MAX_SHOWN_SUGGESTIONS),
-      totalAvailable: floor.length,
-      mode: "basic",
-      modelUsed: null,
-      droppedByVerifier: 0,
-    };
+    return null;
   }
+}
+
+/** Asks the routed model. Null when no model is usable: down, not installed, timed out, or invalid JSON twice. */
+async function askModel(client: ModelClient, pack: ContextPack, lang: Lang, timeoutMs: number): Promise<unknown[] | null> {
+  try {
+    const model = resolveModel("advisor", await client.installed(timeoutMs));
+    if (model === null) return null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const reply = await client.chat({
+        model, system: SYSTEM_PROMPT, user: userMessage(pack, lang), schema: ADVICE_SCHEMA, timeoutMs,
+      });
+      const list = parseReply(reply);
+      if (list !== null) return list;
+    }
+    return null;
+  } catch (e) {
+    if (e instanceof ModelUnavailable) return null;
+    throw e;
+  }
+}
+
+export async function advise(input: {
+  pack: ContextPack;
+  names: ReadonlyMap<string, string>;
+  lang: Lang;
+  memory: AdvisorMemory;
+  /** null when there is no client (for example a non-local host was refused at construction). */
+  client: ModelClient | null;
+  config?: AdvisorConfig;
+}): Promise<Advice> {
+  const config = input.config ?? ADVISOR_CONFIG;
+  const floor = ruleSuggestions(input.pack, input.names, input.lang);
+  let candidates = floor;
+  let mode: Advice["mode"] = "basic";
+  let dropped = 0;
+
+  const raw = input.client === null ? null
+    : await askModel(input.client, input.pack, input.lang, config.timeoutMs.value);
+  if (raw !== null) {
+    mode = "model";
+    const merged = new Map(floor.map((s) => [key(s), s]));
+    for (const r of raw) {
+      const s = validateSuggestion(r, input.pack);
+      if (s === null || verify(s, input.pack, input.names) !== null) {
+        dropped += 1;
+        continue;
+      }
+      merged.set(key(s), s);   // a verified model version replaces its floor version; the floor stays where there is none
+    }
+    candidates = [...merged.values()];
+  }
+
+  const ranked = rankSuggestions(withoutDismissed(candidates, input.pack, input.memory), input.memory, config);
+  const shown = ranked.slice(0, config.maxShown.value);
+  return { mode, shown, more: ranked.length - shown.length, dropped };
 }

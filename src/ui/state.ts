@@ -9,7 +9,7 @@ import type { CustomerRecord } from "../shop/shop";
 import type { CollectionsState } from "../collections/state";
 import type { CommitmentState } from "../problems/commitments";
 import type { CashOnHand } from "../problems/detect";
-import type { AdvisorMemory } from "../advisor/types";
+import type { AdvisorMemory } from "../advisor/memory";
 
 export type BusinessType = "trader" | "service" | "retail";
 
@@ -72,7 +72,7 @@ export function loadSaved(store: KeyValueStore | null): Saved {
       cashOnHand: v.cashOnHand ?? null,
       reminders: v.reminders ?? { events: [] },
       dismissedAlertIds: v.dismissedAlertIds ?? [],
-      advisorMemory: v.advisorMemory ?? { accepted: {}, dismissed: {} },
+      advisorMemory: v.advisorMemory ?? { byType: {}, bySubject: {}, dismissed: {} },
     };
   } catch {
     return { session: null, profile: null };

@@ -1,11 +1,12 @@
-// Pure HTML renderers & state helpers for the SMB Financial Intelligence dashboard (K19, K21, K22, K23).
+// Pure HTML renderers & state helpers for the Voice-First SMB Financial Intelligence (K19, K21, K22, K23, K29).
 import { buildBriefing, renderBriefing, type Briefing } from "../briefing/briefing";
 import { BRIEFING_CONFIG } from "../briefing/config";
-import { buildContextPack } from "../advisor/pack";
-import { ruleFloorSuggestions } from "../advisor/rules";
-import type { AdvisorResult, AdvisorSuggestion, ContextPack } from "../advisor/types";
+import type { Advice } from "../advisor/advise";
+import { emptyMemory, type AdvisorMemory } from "../advisor/memory";
+import { buildContextPack, nameLookup, type ContextPack } from "../advisor/pack";
+import { ruleSuggestions, type Suggestion } from "../advisor/rules";
 import { formatINR } from "../domain/money";
-import type { Lang, Session } from "../engine/types";
+import type { Lang } from "../engine/types";
 import { detectProblems, type Detection, type ShortageAlert } from "../problems/detect";
 import { commitmentsOf, type Commitment } from "../problems/commitments";
 import { renderAlert } from "../problems/render";
@@ -13,6 +14,10 @@ import { next as nextReminder, project, type CollectionsState } from "../collect
 import { draftReminder } from "../collections/templates";
 import { whatsAppLink } from "../share/whatsapp";
 import { PRESET_LIST } from "./presets";
+import type { BusinessType, Profile, Saved } from "./state";
+
+const esc = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export interface ReminderDraft {
   reminderId: string;
@@ -22,17 +27,14 @@ export interface ReminderDraft {
   text: string;
   waUrl: string;
 }
-import type { BusinessType, Profile, Saved } from "./state";
-
-const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export interface IntelSnapshot {
   briefing: Briefing;
   detection: Detection;
   pack: ContextPack;
+  names: Map<string, string>;
   openCommitments: Commitment[];
-  fallbackAdvisor: AdvisorResult;
+  fallbackAdvice: Advice;
 }
 
 export function computeIntel(saved: Saved, nowIso: string): IntelSnapshot | null {
@@ -41,43 +43,37 @@ export function computeIntel(saved: Saved, nowIso: string): IntelSnapshot | null
   const commitments = saved.commitments ?? { events: [] };
   const reminders = saved.reminders ?? { events: [] };
   const cashOnHand = saved.cashOnHand ?? null;
-  const recs = saved.customerRecords ?? [];
+  const recs = (saved.customerRecords && saved.customerRecords.length > 0)
+    ? saved.customerRecords
+    : s.customers.map((c) => ({
+        id: c.id, shopId: s.shop.id, name: c.name, phone: null, consent: null,
+        deletedAt: null, source: "typed" as const, aliases: [], contactRef: null, whatsappOptIn: null,
+      }));
 
   const briefing = buildBriefing(s.ledger, s.customers, s.items, nowIso, "Asia/Kolkata", BRIEFING_CONFIG);
   const detection = detectProblems(s.ledger, s.customers, commitments, reminders, cashOnHand, nowIso);
-  const pack = buildContextPack({
-    ledger: s.ledger,
-    customers: s.customers,
-    customerRecords: recs,
-    items: s.items,
-    commitments,
-    reminders,
-    cashOnHand,
-    now: nowIso,
-  });
-
-  const dismissed = new Set(saved.dismissedAlertIds ?? []);
-  const activeFacts = pack.facts.filter((f) => !dismissed.has(f.id));
-  const floor = ruleFloorSuggestions({ ...pack, facts: activeFacts }, s.lang, saved.advisorMemory);
+  const pack = buildContextPack(s.ledger, recs, s.items, commitments, reminders, cashOnHand, nowIso);
+  const names = nameLookup(recs);
+  const floor = ruleSuggestions(pack, names, s.lang);
 
   return {
     briefing,
     detection,
     pack,
+    names,
     openCommitments: commitmentsOf(commitments).filter((c) => c.status === "open"),
-    fallbackAdvisor: {
-      suggestions: floor.slice(0, 3),
-      totalAvailable: floor.length,
+    fallbackAdvice: {
       mode: "basic",
-      modelUsed: null,
-      droppedByVerifier: 0,
+      shown: floor.slice(0, 3),
+      more: Math.max(0, floor.length - 3),
+      dropped: 0,
     },
   };
 }
 
 export function presetSwitcherHtml(activeType: BusinessType): string {
   return `<div class="preset-bar" role="group" aria-label="Business preset switcher">
-    <span class="preset-label">Demo Persona:</span>
+    <span class="preset-label">Persona:</span>
     ${PRESET_LIST.map((p) =>
       `<button type="button" class="preset-pill" data-act="switch-preset" data-preset="${p.id}" aria-pressed="${p.id === activeType}">${esc(p.badge)}</button>`
     ).join("")}
@@ -99,7 +95,7 @@ export function briefingCardHtml(b: Briefing, lang: Lang): string {
 
   return `<div class="panel intel-card">
     <div class="panel-head">
-      <h2>${lang === "hi" ? "सुबह का हिसाब" : lang === "hinglish" ? "Morning Briefing" : "Morning Briefing"} (${esc(b.date)})</h2>
+      <h2>${lang === "hi" ? "सुबह का हिसाब" : "Morning Briefing"} (${esc(b.date)})</h2>
       <button type="button" class="link-btn" data-act="speak-briefing">Listen</button>
     </div>
     <div class="briefing-metrics">
@@ -111,11 +107,7 @@ export function briefingCardHtml(b: Briefing, lang: Lang): string {
   </div>`;
 }
 
-export function cashRadarHtml(
-  saved: Saved,
-  snap: IntelSnapshot,
-  addPayableOpen: boolean,
-): string {
+export function cashRadarHtml(saved: Saved, snap: IntelSnapshot, addPayableOpen: boolean): string {
   const shortage = snap.detection.alerts.find((a): a is ShortageAlert => a.code === "cash_shortage");
   const cashStr = saved.cashOnHand ? formatINR(saved.cashOnHand.paise) : "Not set";
   const nameById = new Map((saved.session?.customers ?? []).map((c) => [c.id, c.name]));
@@ -180,7 +172,7 @@ export function cashRadarHtml(
   </div>`;
 }
 
-function actionLabel(s: AdvisorSuggestion): string {
+function actionLabel(s: Suggestion): string {
   switch (s.action.opens) {
     case "k21_draft": return "Draft Reminder →";
     case "k20_question": return "Ask AI →";
@@ -190,16 +182,16 @@ function actionLabel(s: AdvisorSuggestion): string {
   }
 }
 
-export function advisorCardHtml(result: AdvisorResult, loading: boolean): string {
+export function advisorCardHtml(advice: Advice, loading: boolean): string {
   const badge = loading
     ? `<span class="ai-badge thinking">Reasoning…</span>`
-    : result.mode === "model" && result.modelUsed
-      ? `<span class="ai-badge model">AI · ${esc(result.modelUsed)}</span>`
+    : advice.mode === "model"
+      ? `<span class="ai-badge model">AI · deepseek-r1:8b</span>`
       : `<span class="ai-badge rule">Verified Rules</span>`;
 
-  const cards = result.suggestions.length === 0
+  const cards = advice.shown.length === 0
     ? `<p class="empty-note">All caught up — no urgent financial risks detected.</p>`
-    : `<ul class="advisor-list">${result.suggestions.map((s) =>
+    : `<ul class="advisor-list">${advice.shown.map((s) =>
         `<li class="advisor-item">
           <div class="advisor-copy">
             <span class="advisor-type">${esc(s.type.replace("_", " "))}</span>
@@ -224,11 +216,7 @@ export function advisorCardHtml(result: AdvisorResult, loading: boolean): string
   </div>`;
 }
 
-export function prepareReminderDraft(
-  saved: Saved,
-  customerId: string,
-  nowIso: string,
-): ReminderDraft | null {
+export function prepareReminderDraft(saved: Saved, customerId: string, nowIso: string): ReminderDraft | null {
   const s = saved.session;
   const profile: Profile | null = saved.profile;
   if (!s || !profile) return null;
@@ -293,13 +281,12 @@ const ADVISE_RE = /\b(what should i do|kya karna chahiye|suggestions|advisor|adv
 export type VoiceIntelMatch =
   | { kind: "briefing"; spoken: string }
   | { kind: "cash"; spoken: string }
-  | { kind: "advise"; spoken: string; advisor: AdvisorResult };
+  | { kind: "advise"; spoken: string; advice: Advice };
 
-/** Matches voice-first financial intelligence commands (K29) without touching the ledger. */
 export function matchVoiceIntel(
   text: string,
   saved: Saved,
-  advisorResult: AdvisorResult | null,
+  advice: Advice | null,
   nowIso: string,
 ): VoiceIntelMatch | null {
   const s = saved.session;
@@ -308,15 +295,12 @@ export function matchVoiceIntel(
   if (!snap) return null;
 
   if (BRIEFING_RE.test(text)) {
-    const lines = renderBriefing(snap.briefing, s.customers, s.lang);
-    return { kind: "briefing", spoken: lines.join(" ") };
+    return { kind: "briefing", spoken: renderBriefing(snap.briefing, s.customers, s.lang).join(" ") };
   }
   if (CASH_RE.test(text)) {
     const nameById = new Map(s.customers.map((c) => [c.id, c.name]));
     const shortage = snap.detection.alerts.find((a) => a.code === "cash_shortage");
-    if (shortage) {
-      return { kind: "cash", spoken: renderAlert(shortage, nameById, s.lang) };
-    }
+    if (shortage) return { kind: "cash", spoken: renderAlert(shortage, nameById, s.lang) };
     const openTotal = snap.openCommitments.reduce((sum, c) => sum + c.amountPaise, 0);
     return {
       kind: "cash",
@@ -326,13 +310,13 @@ export function matchVoiceIntel(
     };
   }
   if (ADVISE_RE.test(text)) {
-    const res = advisorResult ?? snap.fallbackAdvisor;
-    const top = res.suggestions[0];
-    return {
-      kind: "advise",
-      advisor: res,
-      spoken: top ? top.reason : "All caught up — no urgent financial risks detected.",
-    };
+    const res = advice ?? snap.fallbackAdvice;
+    const top = res.shown[0];
+    return { kind: "advise", advice: res, spoken: top ? top.reason : "All caught up — no urgent financial risks detected." };
   }
   return null;
+}
+
+export function ensureAdvisorMemory(m?: AdvisorMemory): AdvisorMemory {
+  return m ?? emptyMemory();
 }
