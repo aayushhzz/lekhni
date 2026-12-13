@@ -1,10 +1,10 @@
 // Test doubles for sync. FAKE: the server is an in-memory map, not the real API (K09 §6 is not built).
 import { NetworkError, ServerError, type PushRow, type ServerRecord, type Transport } from "./engine";
 
-/** Stores each row once by id; a repeated id is acked again without a second copy. Entries also dedupe by record id. */
+/** Stores each row once by id; a repeated id is acked again without a second copy. Entries are first-write-wins per record id; other records are last-write-wins by createdAt. */
 export class FakeServer {
   private readonly rows = new Map<string, PushRow>();
-  private readonly entries = new Map<string, unknown>();
+  private readonly latest = new Map<string, PushRow>();
   pushCalls = 0;
 
   push(rows: PushRow[]): { acked: string[] } {
@@ -12,17 +12,19 @@ export class FakeServer {
     for (const r of rows) {
       if (this.rows.has(r.id)) continue;
       this.rows.set(r.id, { ...r });
-      if (r.table === "entries" && !this.entries.has(r.recordId)) this.entries.set(r.recordId, r.payload);
+      const key = r.table + "\u0000" + r.recordId;
+      const cur = this.latest.get(key);
+      if (!cur || (r.table !== "entries" && r.createdAt >= cur.createdAt)) this.latest.set(key, { ...r });
     }
     return { acked: rows.map((r) => r.id) };
   }
 
   pull(): ServerRecord[] {
-    return [...this.entries].map(([recordId, payload]) => ({ table: "entries", recordId, payload }));
+    return [...this.latest.values()].map((r) => ({ table: r.table, recordId: r.recordId, payload: r.payload }));
   }
 
   get entryCount(): number {
-    return this.entries.size;
+    return [...this.latest.values()].filter((r) => r.table === "entries").length;
   }
 
   get rowCount(): number {

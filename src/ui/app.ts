@@ -40,6 +40,7 @@ import { openLocalStore, startSyncHook, type SyncHook } from "../sync/hook";
 import { httpTransport, type SyncConfig } from "../sync/httpTransport";
 import type { OwnerStatus } from "../sync/status";
 import { backupDue } from "../sync/backup";
+import { mergeSaved, pulledSnapshot, stateRecords } from "../sync/restore";
 import type { SyncState } from "../sync/engine";
 import { syncChipText } from "./syncChip";
 import { DailyCostCap } from "../voice/cap";
@@ -232,7 +233,10 @@ let suggestSeq = 0;
 
 applyTheme(ui.theme);
 
-function persist(): void { saveState(storage(), saved); }
+function persist(): void {
+  saveState(storage(), saved);
+  syncHook?.recordState(stateRecords(saved));
+}
 
 // ---------- sync (K09) ----------
 const SYNC_KEY = "lekhni.sync";
@@ -277,7 +281,19 @@ async function bootSync(): Promise<void> {
     transport: cfg ? httpTransport(cfg) : undefined,
     onStatus: (st, raw) => { syncStatus = st; syncRaw = raw; paintSync(); },
   });
+  // K09 §3, §6: a new device takes the shop's data from the server; a device with a session takes entries it lacks.
+  const pulled = await syncHook.pull();
+  if (pulled.length > 0) {
+    const next = mergeSaved(saved, pulledSnapshot(pulled));
+    if (next !== saved) {
+      saved = next;
+      if (saved.session) ui.view = { name: "home" };
+      persist();
+      render();
+    }
+  }
   syncHook.record(saved.session?.ledger.entries ?? []);
+  syncHook.recordState(stateRecords(saved)); // a device saved before this sync existed sends its shop records once
   // K09 §4: ask the browser to keep this origin's storage. "false" means it may be evicted, so the owner is warned.
   try {
     const kept = await navigator.storage?.persist?.();
