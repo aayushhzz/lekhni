@@ -1,12 +1,13 @@
 # Lekhni: speaker notes
 
-Deck: `lekhni-pitch.pptx` (10 slides: cover, problem, market, competitors, voice, how, product, built, risks, live demo). Repo: https://github.com/aayushhzz/lekhni . The deck supports the live demo; switch to the app at slide 10.
+Deck: `lekhni-pitch.pptx` (11 slides: cover, problem, market, competitors, voice, how, product, CA and tax, built, risks, live demo). Repo: https://github.com/aayushhzz/lekhni . The deck supports the live demo; switch to the app at slide 11.
 
 Before going on stage: `npm run dev` or open https://lekhni.aayushacc5.workers.dev, load the sample shop ("Open full demo"). The hosted app runs on rules; the AI advisor needs a local Ollama. Say so if asked.
 
 ## Slide cues
 - How it works (slide 6): point at the read-back on the screenshot; nothing is saved until the owner says yes.
 - The product (slide 7): do the ask live ("Who owes me the most?"), then show the day summary.
+- CA and tax (slide 8): open the CA & Tax tab, read the net GST payable and the "tax not set" warning, then ask "Who should I follow up with today?". This replaces the advisor step in the collections segment below, so the demo stays about 2:30.
 
 ## Live demo (about 2:30)
 
@@ -29,7 +30,7 @@ Before going on stage: `npm run dev` or open https://lekhni.aayushacc5.workers.d
 
 ## Mentor questions
 
-**Which parts did you build ourselves?** The ledger (integer paise, append-only, reversals), the Hindi/Hinglish/English number grammar and parser, the confirmation engine, billing with gapless bill numbers, voice navigation, the advisor and collections follow-ups, and the dictation handling for push-to-talk and Wispr Flow. We use open models for speech and an optional local LLM for advice. 1,399 unit tests and 224 eval scenarios pass.
+**Which parts did you build ourselves?** The ledger (integer paise, append-only, reversals), the Hindi/Hinglish/English number grammar and parser, the confirmation engine, billing with gapless bill numbers, voice navigation, the advisor and collections follow-ups, and the dictation handling for push-to-talk and Wispr Flow. We use open models for speech and an optional local LLM for advice. 1,415 unit tests and 224 eval scenarios pass.
 
 **What if the voice or AI service fails?** Typing always works. The rules-based parser runs without a network or model, and the app says so. Money never depends on a model: nothing saves until the user confirms, and undo is a reversal entry.
 
