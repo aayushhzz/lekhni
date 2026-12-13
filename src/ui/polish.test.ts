@@ -5,7 +5,7 @@ import { PENDING_ACTIONS, pendingExpired } from "./pendingActions";
 import { billActionGroups } from "./billActions";
 import { syncChipText } from "./syncChip";
 import { LABELS, label, type LabelKey } from "./labels";
-import { khataFilter, renameOutcome, savePhoneOutcome } from "./customerRules";
+import { khataFilter, phoneOf, removePhoneFromRecords, renameOutcome, savePhoneOutcome, upsertRecord } from "./customerRules";
 import { savePhone } from "../consent/consent";
 import { TEN_MINUTES_MS, type Customer, type PendingBody } from "../engine/types";
 import type { Actor } from "../auth/writes";
@@ -173,17 +173,37 @@ describe("K17 §2.1 phone and consent", () => {
   });
 
   it("the UI helper blocks a save without the tick and stores nothing", () => {
-    expect(savePhoneOutcome(owner, c("a", "Ramesh"), "9876543210", false, "2026-12-13T10:00:00+05:30"))
+    expect(savePhoneOutcome(owner, [], c("a", "Ramesh"), "9876543210", false, "2026-12-13T10:00:00+05:30"))
       .toEqual({ kind: "blocked", reason: "consent_required" });
   });
 
   it("a bad number is refused", () => {
-    expect(savePhoneOutcome(owner, c("a", "Ramesh"), "12345", true, "2026-12-13T10:00:00+05:30"))
+    expect(savePhoneOutcome(owner, [], c("a", "Ramesh"), "12345", true, "2026-12-13T10:00:00+05:30"))
       .toEqual({ kind: "blocked", reason: "bad_phone" });
   });
 
-  it("with the tick, saves the number with the last four digits and the consent time", () => {
-    const out = savePhoneOutcome(owner, c("a", "Ramesh"), "98765 43210", true, "2026-12-13T10:00:00+05:30");
-    expect(out).toMatchObject({ kind: "saved", phone: "+919876543210", phoneLast4: "3210", consent: { at: "2026-12-13T10:00:00+05:30" } });
+  it("with the tick, saves the number on the K16 record with the last four digits and the consent time", () => {
+    const out = savePhoneOutcome(owner, [], c("a", "Ramesh"), "98765 43210", true, "2026-12-13T10:00:00+05:30");
+    expect(out).toMatchObject({ kind: "saved", phoneLast4: "3210" });
+    expect(out.kind === "saved" && out.records[0]).toMatchObject({ id: "a", phone: "+919876543210", consent: { at: "2026-12-13T10:00:00+05:30" } });
+  });
+
+  it("a phone set through the K17 path is readable from the K16 record, and a K16 phone is readable by the K17 path", () => {
+    const out = savePhoneOutcome(owner, [], c("a", "Ramesh"), "9876543210", true, "2026-12-13T10:00:00+05:30");
+    const records = out.kind === "saved" ? out.records : [];
+    expect(records.find((r) => r.id === "a")?.phone).toBe("+919876543210");
+    expect(phoneOf(records, "a")).toEqual({ phone: "+919876543210", last4: "3210" });
+    // K16 side writes (savePhone directly), K17 side reads.
+    const viaK16 = savePhone(owner, [rec], "a", "9123456780", { given: true, at: "2026-12-13T10:00:00+05:30" });
+    expect(phoneOf(viaK16, "a")?.last4).toBe("6780");
+    // K17 side removes, K16 record shows it cleared with consent.
+    expect(removePhoneFromRecords(viaK16, "a")[0]).toMatchObject({ phone: null, consent: null, whatsappOptIn: null });
+  });
+
+  it("rename updates the same K16 record's name and aliases", () => {
+    const renamed = renameOutcome(c("a", "Ramsh"), "Ramesh");
+    const records = renamed.kind === "renamed" ? upsertRecord([{ ...rec, name: "Ramsh" }], "shop-1", renamed.customer) : [];
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ id: "a", name: "Ramesh", aliases: ["Ramsh"] });
   });
 });

@@ -5,6 +5,7 @@ import type { BillDocument } from "../billing/bill";
 import { buildBillDocument, renderBillText, type ShopProfile, type ShopRegime } from "../billing/bill";
 import type { Bill, LedgerState } from "../ledger/types";
 import { balance } from "../ledger/ledger";
+import type { CustomerRecord } from "../shop/shop";
 
 export const STORAGE_KEY = "lekhni.v1";
 
@@ -21,13 +22,27 @@ export interface Profile {
 export interface Saved {
   session: Session | null;
   profile: Profile | null;
-  /** K17 §2.1: the full phone and its consent, per customer id. Kept on this phone only; never logged. */
-  phones?: Record<string, { phone: string; consent: { at: string; recordedBy: string } }>;
+  /** K16 customer records: the single store for phone, consent and aliases (K17 §2.1, §2.3). On this phone only; never logged. */
+  customerRecords?: CustomerRecord[];
 }
 
 export interface KeyValueStore {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+}
+
+type LegacyPhones = Record<string, { phone: string; consent: { at: string; recordedBy: string } }>;
+
+/** Early K17 builds kept phones in a separate `phones` map; fold them into K16 records once, on load. */
+function fromLegacyPhones(v: Saved & { phones?: LegacyPhones }): CustomerRecord[] {
+  const shopId = v.session?.shop.id ?? "";
+  return (v.session?.customers ?? []).map((c) => {
+    const p = v.phones?.[c.id];
+    return {
+      id: c.id, shopId, name: c.name, phone: p?.phone ?? null, consent: p?.consent ?? null, deletedAt: null,
+      source: "typed" as const, aliases: c.aliases ?? [], contactRef: null, whatsappOptIn: null,
+    };
+  });
 }
 
 /** Reads the saved state. Any failure (no storage, bad JSON) gives a fresh start, never a crash. */
@@ -36,7 +51,7 @@ export function loadSaved(store: KeyValueStore | null): Saved {
     const raw = store?.getItem(STORAGE_KEY);
     if (!raw) return { session: null, profile: null };
     const v = JSON.parse(raw) as Saved;
-    return { session: v.session ?? null, profile: v.profile ?? null, phones: v.phones ?? {} };
+    return { session: v.session ?? null, profile: v.profile ?? null, customerRecords: v.customerRecords ?? fromLegacyPhones(v) };
   } catch {
     return { session: null, profile: null };
   }
