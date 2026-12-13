@@ -521,6 +521,7 @@ export const NON_VOICE_ACTIONS: Readonly<Record<string, string>> = {
   "toggle-continuous": "Setup setting for the voice session; changed by tap, not by a spoken command",
   "type-toggle": "keyboard toggle on the Voice Stage; opening the text box is a tap, and typing stays a tap-only path",
   "backup": "backup reminder link; a tap-only prompt",
+  "briefing-speak": "K19 §6 Sunao button on the briefing; tap only for now, the spoken \"sunao\" trigger is not wired yet",
   "bar-toggle": "agent bar history toggle; visual panel control",
   "dup-new": "duplicate-customer prompt; creating a new customer needs typed confirmation",
   "import-cancel": "import flow; file-based, no voice path in MVP",

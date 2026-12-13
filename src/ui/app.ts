@@ -49,6 +49,8 @@ import { buildDemoSaved } from "./demoData";
 import { label, type LabelKey } from "./labels";
 import { hapticTick } from "./feedback";
 import { activeBrowseTab, BROWSE_TABS, MAX_GHOST_CHIPS, orbPhase, type BrowseTab } from "./stage";
+import { buildBriefing, renderBriefing } from "../briefing/briefing";
+import { briefingDue, markBriefingShown } from "../briefing/delivery";
 import { createVoiceSession, transitionSession, type VoiceSessionEvent, type VoiceSessionState } from "../voice/session";
 import { qrSvg } from "../billing/qr";
 import { isValidUpiId, upiPayLink } from "../billing/upi";
@@ -1758,6 +1760,20 @@ function saleButton(): string {
   return `<button class="btn-primary" data-act="go" data-to="talk">${esc(L("sale_btn"))}</button>`;
 }
 
+/** K19 §5: yesterday's briefing lines in the session's language. A read: nothing is written. */
+function briefingLines(s: Session): string[] {
+  const b = buildBriefing(s.ledger, s.customers, s.items, nowCtx().now, "Asia/Kolkata");
+  return renderBriefing(b, s.customers, s.lang);
+}
+
+/** K19 §5–§6: the briefing as text first; "Sunao" reads it aloud only when speech is on and supported. */
+function briefingPanelHtml(s: Session): string {
+  const speak = ttsSupported() && ui.voiceOut
+    ? `<button class="mini-pill" data-act="briefing-speak">${ICO.volOn}<span>${esc(L("briefing_sunao"))}</span></button>`
+    : "";
+  return `<div class="panel briefing"><ol class="briefing-lines">${briefingLines(s).map((l) => `<li>${esc(l)}</li>`).join("")}</ol>${speak}</div>`;
+}
+
 function todayView(s: Session): string {
   const day = dayKeyOf(nowCtx());
   const sum = daySummary(s.ledger, day);
@@ -1767,6 +1783,7 @@ function todayView(s: Session): string {
     : `<ul class="ledger-list">${bills.map((b) => `<li><button class="ledger-row" data-act="bill" data-id="${esc(b.id)}"><span class="row-name">${esc(b.number)}</span><span class="badge ${b.status === "cancelled" ? "zero" : ""}">${esc(money(b.totalPaise))}${b.status === "cancelled" ? ` · ${esc(L("cancelled"))}` : ""}</span></button></li>`).join("")}</ul>`;
   const kv = (k: LabelKey, v: number) => `<div class="kv"><span>${esc(L(k))}</span><strong>${esc(money(v))}</strong></div>`;
   return `<section class="panel-stack enter">
+    ${briefingPanelHtml(s)}
     <div class="panel">${kv("cash_sales", sum.cashSalesPaise)}${kv("credit_sales", sum.creditSalesPaise)}${kv("payments", sum.paymentsPaise)}<hr class="hairline">${kv("net", sum.net)}</div>
     <div class="panel"><h2>${esc(L("bills_today"))}</h2>${rows}</div>
     ${ledgerAuditHtml(s)}
@@ -2067,6 +2084,10 @@ document.addEventListener("click", (e) => {
       applyTheme(ui.theme);
       try { storage()?.setItem(THEME_KEY, ui.theme); } catch { /* why: storage may be blocked; the value stays in memory for this visit */ }
       render();
+      break;
+    }
+    case "briefing-speak": {
+      if (saved.session) speakReply(briefingLines(saved.session).join(" "));
       break;
     }
     case "speak": {
@@ -2417,6 +2438,13 @@ document.addEventListener("input", (e) => {
   }
 });
 
+// K19 §6: the first open of an IST day at or after 05:00 lands on Aaj ka hisaab, where the briefing is. Records the date once.
+const openedMs = Date.now();
+if (saved.session && briefingDue(saved.session.shop, openedMs)) {
+  saved = { ...saved, session: { ...saved.session, shop: markBriefingShown(saved.session.shop, openedMs) } };
+  persist();
+  ui.view = { name: "today" };
+}
 render();
 void bootSync();
 // On a desktop, dictation (Wispr Flow) types into whatever field has focus, so the bar takes focus on open.

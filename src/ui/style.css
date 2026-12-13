@@ -475,6 +475,8 @@ input:focus, select:focus, textarea:focus {
 }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 15px; }
 .kv strong { font-variant-numeric: tabular-nums; }
+.briefing-lines { margin: 0 0 8px; padding-left: 20px; font-size: 15px; line-height: 1.5; }
+.briefing .mini-pill { margin-top: 8px; }
 .hairline { border: none; border-top: 1px solid var(--line); margin: 6px 0; }
 
 /* Streamlined Step-by-Step Onboarding Wizard */
