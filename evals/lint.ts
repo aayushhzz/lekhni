@@ -74,10 +74,26 @@ function lintShop(doc: unknown): string[] {
 }
 
 /** Schema per file under evals/scenarios. A file with no schema fails the lint. */
+/** Keys allowed in an ask scenario's `expect` (K20 §7). */
+export const ASK_EXPECT_KEYS = ["kind", "q", "valuePaise", "reason"];
+
+function lintAsk(doc: unknown): string[] {
+  if (!Array.isArray(doc)) return ["ask.json must be a list"];
+  return doc.flatMap((s, i) => {
+    if (!isObj(s)) return [`ask[${i}] is not an object`];
+    const where = `ask[${i}] ${String(s.id)}`;
+    const out = unknownKeys(s, ["id", "utterance", "expect"], where);
+    if (!isObj(s.expect)) return [...out, `${where}: expect must be an object`];
+    out.push(...unknownKeys(s.expect, ASK_EXPECT_KEYS, `${where}.expect`));
+    return out;
+  });
+}
+
 export const SCENARIO_SCHEMAS: Record<string, (doc: unknown) => string[]> = {
   "parse/parse.json": lintParse,
   "conversation/conversation.json": lintConversation,
   "conversation/shop.json": lintShop,
+  "ask/ask.json": lintAsk,
 };
 
 /** Lints one scenario file, given its path relative to evals/scenarios (e.g. "parse/parse.json"). */

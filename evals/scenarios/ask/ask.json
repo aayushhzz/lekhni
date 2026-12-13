@@ -1,0 +1,20 @@
+[
+  { "id": "ask-01-balance-named", "utterance": "Ramesh Sharma ka kitna baaki hai?", "expect": { "kind": "answer", "q": "balance", "valuePaise": 30000 } },
+  { "id": "ask-02-balance-geeta", "utterance": "Geeta ka baaki kitna hai", "expect": { "kind": "answer", "q": "balance", "valuePaise": 6000 } },
+  { "id": "ask-03-ambiguous-sharma", "utterance": "Sharma ji ka baaki kitna hai?", "expect": { "kind": "clarify", "reason": "which_customer" } },
+  { "id": "ask-04-no-khata", "utterance": "Mohan Singh ka baaki", "expect": { "kind": "clarify", "reason": "no_khata" } },
+  { "id": "ask-05-owed-total", "utterance": "sabka baaki kitna hai", "expect": { "kind": "answer", "q": "owed_list", "valuePaise": 66000 } },
+  { "id": "ask-06-owed-english", "utterance": "who owes money", "expect": { "kind": "answer", "q": "owed_list", "valuePaise": 66000 } },
+  { "id": "ask-07-sales-today", "utterance": "aaj kitni bikri hui", "expect": { "kind": "answer", "q": "sales_total", "valuePaise": 15000 } },
+  { "id": "ask-08-sales-week-credit", "utterance": "is hafte kitna udhaar gaya", "expect": { "kind": "answer", "q": "sales_total", "valuePaise": 50000 } },
+  { "id": "ask-09-sales-no-period", "utterance": "bikri kitni hui", "expect": { "kind": "clarify", "reason": "range" } },
+  { "id": "ask-10-payments-week", "utterance": "इस हफ्ते की वसूली", "expect": { "kind": "answer", "q": "payments_total", "valuePaise": 20000 } },
+  { "id": "ask-11-top-payers", "utterance": "is mahine sabse zyada kaun deta hai", "expect": { "kind": "answer", "q": "top_customers", "valuePaise": 24000 } },
+  { "id": "ask-12-history", "utterance": "Ramesh Sharma ka hisaab dikhao", "expect": { "kind": "answer", "q": "customer_history", "valuePaise": 30000 } },
+  { "id": "ask-13-item-yesterday", "utterance": "kal atta ki bikri kitni thi", "expect": { "kind": "answer", "q": "item_sales", "valuePaise": 4500 } },
+  { "id": "ask-14-unknown-item", "utterance": "paneer ki bikri aaj", "expect": { "kind": "clarify", "reason": "no_match" } },
+  { "id": "ask-15-bill-lookup", "utterance": "bill KH/2026-27/0001 ka total", "expect": { "kind": "answer", "q": "bill_lookup", "valuePaise": 4500 } },
+  { "id": "ask-16-write-not-ask", "utterance": "Sharma ji ko 100 udhaar do", "expect": { "kind": "not_a_query" } },
+  { "id": "ask-17-write-hindi", "utterance": "गीता को 200 दिया", "expect": { "kind": "not_a_query" } },
+  { "id": "ask-18-no-route-no-model", "utterance": "dukaan ka haal kaisa hai", "expect": { "kind": "unsupported" } }
+]
