@@ -19,7 +19,6 @@ import { buildScreenContext } from "../ai/context";
 import { advise, type Advice } from "../advisor/advise";
 import { recordOutcome } from "../advisor/memory";
 import { ask } from "../ask/ask";
-import { renderBriefing } from "../briefing/briefing";
 import { ollamaClient } from "../model/client";
 import { addCommitment, setCommitmentStatus } from "../problems/commitments";
 import { demoStepsHtml, problemListHtml } from "../problems/render";
