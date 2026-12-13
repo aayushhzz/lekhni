@@ -57,6 +57,15 @@ export function statementLines(entries: StoredEntry[], customerId: string): stri
     .map((e) => `${e.createdAt.slice(0, 10)} ${KIND[e.kind] ?? e.kind} ${e.amountPaise < 0 ? "-" : ""}${formatINR(Math.abs(e.amountPaise), { alwaysPaise: true })}`);
 }
 
+/** The customer's lastVisit is never written by the ledger, so "Aaj" reads the latest entry day too. */
+export function withLedgerVisit(customers: Customer[], entries: StoredEntry[]): Customer[] {
+  return customers.map((c) => {
+    const days = entries.filter((e) => e.customerId === c.id).map((e) => e.createdAt.slice(0, 10));
+    const last = [c.lastVisit, ...days].filter((d): d is string => !!d).sort().pop() ?? null;
+    return last === c.lastVisit ? c : { ...c, lastVisit: last };
+  });
+}
+
 export type KhataChip = "all" | "due" | "adv" | "today";
 
 /** K17 §2.4: filter chip, then search over name, aliases and the last 4 digits; sorted by balance due, biggest first. */

@@ -4,7 +4,7 @@
 import { formatINR } from "../domain/money";
 import { buildMessage } from "../share/messages";
 import { shareText } from "../share/textShare";
-import { addCustomerOutcome, daysSinceLastPayment, khataFilter, renameOutcome, runningBalances, savePhoneOutcome, statementLines, type KhataChip } from "./customerRules";
+import { addCustomerOutcome, daysSinceLastPayment, khataFilter, renameOutcome, runningBalances, savePhoneOutcome, statementLines, withLedgerVisit, type KhataChip } from "./customerRules";
 import { NoticeQueue, INFO_FADE_MS, type NoticeType } from "./notices";
 import { pendingExpired } from "./pendingActions";
 import { billActionGroups } from "./billActions";
@@ -1284,7 +1284,7 @@ function talkView(s: Session): string {
 
 /** K17 §2.4: the khata list after the filter chip and the search. Sorted by balance due. */
 function khataList(s: Session): { customer: Customer; balance: number }[] {
-  return khataFilter(s.customers, (id) => balance(s.ledger, id), ui.chip, ui.query, dayKeyOf(nowCtx()));
+  return khataFilter(withLedgerVisit(s.customers, s.ledger.entries), (id) => balance(s.ledger, id), ui.chip, ui.query, dayKeyOf(nowCtx()));
 }
 
 function khataRows(s: Session): string {
