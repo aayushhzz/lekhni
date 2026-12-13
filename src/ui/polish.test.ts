@@ -5,7 +5,7 @@ import { PENDING_ACTIONS, pendingExpired } from "./pendingActions";
 import { billActionGroups } from "./billActions";
 import { syncChipText } from "./syncChip";
 import { LABELS, label, type LabelKey } from "./labels";
-import { khataFilter, phoneOf, removePhoneFromRecords, renameOutcome, savePhoneOutcome, upsertRecord } from "./customerRules";
+import { khataFilter, phoneOf, removePhoneFromRecords, renameOutcome, savePhoneOutcome, upsertRecord, withLedgerVisit } from "./customerRules";
 import { savePhone } from "../consent/consent";
 import { TEN_MINUTES_MS, type Customer, type PendingBody } from "../engine/types";
 import type { Actor } from "../auth/writes";
@@ -134,6 +134,12 @@ describe("K17 §2.4 khata filter and search", () => {
     expect(run("due")).toEqual(["a", "d"]);
     expect(run("adv")).toEqual(["b"]);
     expect(run("today")).toEqual(["a", "d"]);
+  });
+
+  it("Aaj counts a customer with a ledger entry today, not only a stored lastVisit", () => {
+    const entries = [{ customerId: "b", createdAt: "2026-12-13T05:00:00Z" }] as never;
+    const l = withLedgerVisit(list, entries);
+    expect(khataFilter(l, (id) => bal[id], "today", "", "2026-12-13").map((r) => r.customer.id)).toEqual(["a", "d", "b"]);
   });
 
   it("search matches name, alias and the last four digits", () => {
