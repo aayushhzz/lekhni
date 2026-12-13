@@ -72,5 +72,5 @@ Briefing {
 
 ## 8. Implementation status
 - Built: the pure `buildBriefing` and `renderBriefing`, the `guardRephrase` guard, the briefing config (`src/briefing/`), and the reply keys in `src/engine/replies.ts`. Every §7 Check has a test.
-- Not built in this step: §6 app delivery (first-open-of-day display, `lastBriefingDate` on the shop, "Aaj ka hisaab" screen, "sunao" speech) and the model rephrase call itself. `guardRephrase` is ready for it.
+- §6 app delivery is built: first-open-of-day display under "Aaj ka hisaab" (`briefingDue`, `markBriefingShown` in `src/briefing/delivery.ts`), `lastBriefingDate` on the shop, and a tap-only "Sunao" button. Not built: the spoken "sunao" trigger, the push of `unconfirmed_pending` and `sync_backlog` extras (passed as empty), and the model rephrase call itself. `guardRephrase` is ready for it.
 - Briefing thresholds in `src/briefing/config.ts` are unreviewed defaults (`verifiedOn: null`), not legal figures.

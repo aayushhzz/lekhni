@@ -6,7 +6,12 @@ export type Lang = "hi" | "hinglish" | "en";
 
 export type TaxStatus = "unregistered" | "composition" | "regular";
 
-export interface Shop { id: string; prefix: string; taxStatus?: TaxStatus }
+export interface Shop {
+  id: string;
+  prefix: string;
+  taxStatus?: TaxStatus;
+  lastBriefingDate?: string | null; // K19 §6: IST day whose morning briefing was shown on first open
+}
 
 export interface Customer {
   id: string;

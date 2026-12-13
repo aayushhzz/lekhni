@@ -54,6 +54,7 @@ export const LABELS = {
   cancel_confirm: { hi: "हाँ, रद्द करें", hinglish: "Haan, cancel karein", en: "Yes, cancel it" },
   cancel_note: { hi: "बिल रद्द होगा और उसकी एंट्री उलट दी जाएगी। बिल नंबर वही रहेगा।", hinglish: "Bill cancel hoga aur uski entry ulat di jayegi. Bill number wahi rahega.", en: "The bill is cancelled and its entry is reversed. The bill number stays." },
   today_title: { hi: "आज का हिसाब", hinglish: "Aaj ka hisaab", en: "Today's summary" },
+  briefing_sunao: { hi: "सुनाओ", hinglish: "Sunao", en: "Read aloud" },
   cash_sales: { hi: "नकद बिक्री", hinglish: "Nakad bikri", en: "Cash sales" },
   credit_sales: { hi: "उधार बिक्री", hinglish: "Udhaar bikri", en: "Credit sales" },
   payments: { hi: "पेमेंट मिला", hinglish: "Payment mila", en: "Payments received" },
