@@ -52,5 +52,11 @@ describe("SMB Presets & Financial Intelligence", () => {
     const adv = matchVoiceIntel("What should I do?", saved, null, NOW);
     expect(adv?.kind).toBe("advise");
     expect(adv?.spoken.length).toBeGreaterThan(10);
+    const rem = matchVoiceIntel("Remind Patel Contractors", saved, null, NOW);
+    expect(rem?.kind).toBe("remind");
+    if (rem?.kind === "remind") {
+      expect(rem.draft.customerName).toBe("Patel Contractors");
+      expect(rem.draft.waUrl).toContain("https://wa.me/");
+    }
   });
 });

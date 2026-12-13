@@ -204,6 +204,10 @@ export function advisorCardHtml(advice: Advice, loading: boolean): string {
         </li>`
       ).join("")}</ul>`;
 
+  const proof = advice.dropped > 0
+    ? `100% local · PII stripped (IDs only) · verifier blocked ${advice.dropped} ungrounded item(s)`
+    : "100% local · PII stripped (IDs only) · byte-for-byte number verifier active";
+
   return `<div class="panel intel-card advisor-panel">
     <div class="panel-head">
       <h2>AI Financial Advisor</h2>
@@ -213,6 +217,7 @@ export function advisorCardHtml(advice: Advice, loading: boolean): string {
       </div>
     </div>
     ${cards}
+    <p class="radar-math">${esc(proof)}</p>
   </div>`;
 }
 
@@ -277,11 +282,13 @@ export function recordReminderEvent(
 const BRIEFING_RE = /\b(morning briefing|briefing|subah ka hisaab|kal ka hisaab|सुबह का हिसाब)\b/i;
 const CASH_RE = /\b(cash check|shortage|koi dikkat|कैश चेक|कमी)\b/i;
 const ADVISE_RE = /\b(what should i do|kya karna chahiye|suggestions|advisor|advice|क्या करना चाहिए|सुझाव)\b/i;
+const REMIND_RE = /\b(remind|reminder|yaad dilao|याद दिलाओ|रिमाइंडर)\b/i;
 
 export type VoiceIntelMatch =
   | { kind: "briefing"; spoken: string }
   | { kind: "cash"; spoken: string }
-  | { kind: "advise"; spoken: string; advice: Advice };
+  | { kind: "advise"; spoken: string; advice: Advice }
+  | { kind: "remind"; spoken: string; draft: ReminderDraft };
 
 export function matchVoiceIntel(
   text: string,
@@ -294,6 +301,23 @@ export function matchVoiceIntel(
   const snap = computeIntel(saved, nowIso);
   if (!snap) return null;
 
+  if (REMIND_RE.test(text)) {
+    const lower = text.toLowerCase();
+    const target = s.customers.find((c) => {
+      const name = c.name.toLowerCase();
+      return lower.includes(name) || name.split(/\s+/).some((w) => w.length >= 3 && lower.includes(w));
+    }) ?? s.customers.find((c) => snap.briefing.overdue.some((o) => o.customerId === c.id));
+    if (target) {
+      const draft = prepareReminderDraft(saved, target.id, nowIso);
+      if (draft) {
+        return {
+          kind: "remind",
+          draft,
+          spoken: `Reminder draft ready for ${draft.customerName} (${formatINR(draft.balancePaise)}). Tap Open WhatsApp to send.`,
+        };
+      }
+    }
+  }
   if (BRIEFING_RE.test(text)) {
     return { kind: "briefing", spoken: renderBriefing(snap.briefing, s.customers, s.lang).join(" ") };
   }

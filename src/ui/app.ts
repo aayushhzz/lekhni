@@ -651,6 +651,7 @@ function applyBarResult(r: BarResult, clean: string): void {
     ui.notices.clear();
     const intelMatch = matchVoiceIntel(clean, saved, ui.advisor, nowCtx().now);
     if (intelMatch) {
+      if (intelMatch.kind === "remind") ui.activeDraft = intelMatch.draft;
       ui.lines.push({ who: "app", text: intelMatch.spoken, time: shortTime() });
       render();
       speakReply(intelMatch.spoken);
@@ -1260,9 +1261,11 @@ function focusBar(): void {
 }
 
 function promptChips(): string {
+  const bType = saved.businessType ?? "trader";
+  const presetPrompts = BUSINESS_PRESETS[bType]?.quickPrompts[currentLang()] ?? QUICK_PROMPTS[currentLang()];
   const items = ui.suggestions.length > 0
     ? ui.suggestions
-    : QUICK_PROMPTS[currentLang()].map((p) => ({ label: p, utterance: p, kind: "query" as const }));
+    : presetPrompts.map((p) => ({ label: p, utterance: p, kind: "query" as const }));
   // K26 §1: at most three ghost chips.
   return `<div class="chips-wrap">
     <span class="chips-label">${esc(L("quick_try"))}</span>
@@ -1897,11 +1900,13 @@ function onboardingWizardView(): string {
 
   let stepCard = "";
   if (step === 1) {
+    const activeType = saved.businessType ?? "trader";
     stepCard = `<div class="onb-card enter">
       <h2 class="setup-heading">${esc(L("onb_q1"))}</h2>
       <p class="setup-sub">${esc(L("setup_subtitle"))}</p>
+      ${presetSwitcherHtml(activeType)}
       <label class="sr" for="onb-shop">${esc(L("shop_name"))}</label>
-      <input id="onb-shop" class="onb-input-lg" name="shop_name" required autofocus placeholder="e.g. Sharma Kirana Store" value="${esc(d.shopName)}">
+      <input id="onb-shop" class="onb-input-lg" name="shop_name" required autofocus placeholder="e.g. Mehta Electricals & Hardware" value="${esc(d.shopName)}">
       <button type="button" class="btn-secondary" data-act="onb-demo-shop">${ICO.bolt}<span>${esc(L("onb_demo_shop"))}</span></button>
       <div class="onb-nav">
         <button type="button" class="btn-primary" data-act="onb-next">${esc(L("onb_next"))} →</button>
@@ -2286,7 +2291,7 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "onb-demo-shop": {
-      ui.setupDraft.shopName = "Sharma Kirana Store";
+      ui.setupDraft.shopName = BUSINESS_PRESETS[saved.businessType ?? "trader"].profile.name;
       ui.notices.clear();
       render();
       break;

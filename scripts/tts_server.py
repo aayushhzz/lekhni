@@ -348,7 +348,7 @@ def create_server(
 
 
 def main() -> int:
-    has_kokoro = get_kokoro() is not None
+    has_kokoro = Kokoro is not None and sf is not None and KOKORO_MODEL.is_file() and KOKORO_VOICES.is_file()
     if not has_kokoro and edge_tts is None:
         print(
             "Missing TTS dependency ('kokoro-onnx' or 'edge-tts').",
@@ -359,6 +359,8 @@ def main() -> int:
     host = os.environ.get("TTS_HOST", DEFAULT_HOST)
     port = int(os.environ.get("TTS_PORT", str(DEFAULT_PORT)))
     server = create_server(host, port)
+    if has_kokoro:
+        threading.Thread(target=get_kokoro, daemon=True).start()
     engine_label = "kokoro-82m (local)" if has_kokoro else "edge-tts"
     print(f"Lekhni TTS server ({engine_label}) listening on http://{host}:{port}", flush=True)
     try:
